@@ -62,7 +62,8 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
     addBroker, 
     addGoal,
     playbooks,
-    addImportBatch
+    addImportBatch,
+    setDateRangeFilter
   } = useStore();
 
   const [errorMsg, setErrorMsg] = useState('');
@@ -460,6 +461,7 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
     };
     
     addImportBatch(newBatch, tradesWithBroker);
+    setDateRangeFilter('all'); // Auto-switch date range to 'all' so that imported trades are immediately visible
     setImportStep('success');
   };
 

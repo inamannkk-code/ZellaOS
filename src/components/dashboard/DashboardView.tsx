@@ -233,8 +233,11 @@ export default function DashboardView() {
   };
 
   const getCellColor = (cell: any) => {
-    if (cell.tradesCount === 0 || cell.pnl === 0) {
+    if (cell.tradesCount === 0) {
       return 'bg-gray-100 text-gray-400 hover:bg-gray-200/60 border border-gray-200/40';
+    }
+    if (cell.pnl === 0) {
+      return 'bg-blue-50 hover:bg-blue-100 text-blue-750 border border-blue-200 shadow-xs font-semibold';
     }
     if (cell.pnl > 0) {
       return cell.pnl > 20000 
@@ -421,7 +424,13 @@ export default function DashboardView() {
                   </span>
                   {cell.tradesCount > 0 && (
                     <span className="text-[8px] font-black mt-1 leading-none">
-                      {cell.pnl >= 0 ? '+' : ''}{cell.pnl >= 0 ? `₹${Math.round(cell.pnl/1000)}k` : `-₹${Math.round(Math.abs(cell.pnl)/1000)}k`}
+                      {cell.pnl === 0 
+                        ? '₹0' 
+                        : (cell.pnl > 0 
+                            ? `+₹${Math.abs(cell.pnl) >= 1000 ? `${Math.round(cell.pnl/1000)}k` : cell.pnl}` 
+                            : `-₹${Math.abs(cell.pnl) >= 1000 ? `${Math.round(Math.abs(cell.pnl)/1000)}k` : Math.abs(cell.pnl)}`
+                          )
+                      }
                     </span>
                   )}
                 </div>

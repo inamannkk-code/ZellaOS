@@ -174,7 +174,7 @@ function stringSimilarity(s1: string, s2: string): number {
   return levScore > 0.6 ? levScore : 0.0;
 }
 
-// AI Mapping engine with overrides
+// AI Mapping engine with overrides (Greedy matching to prevent double-mapping columns)
 function mapColumns(headers: string[], customMappings: Record<string, string> = {}): {
   mappings: Record<string, string>;
   confidenceScore: number;
@@ -198,88 +198,101 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
   let totalRequiredWeight = 0.0;
   let earnedRequiredWeight = 0.0;
 
+  const mappedFields = new Set<string>();
+  const mappedHeaders = new Set<string>();
+
+  // 1. Process custom overrides first (absolute priority)
   Object.keys(SCHEMA_FIELDS).forEach(field => {
     const isRequired = weights[field] !== undefined;
     if (isRequired) {
       totalRequiredWeight += weights[field];
     }
 
-    // Manual override check
     if (customMappings[field]) {
       const overrideVal = customMappings[field];
       const matchIdx = headers.findIndex(h => h.toLowerCase().trim() === overrideVal.toLowerCase().trim());
       if (matchIdx !== -1) {
-        mappings[field] = headers[matchIdx];
+        const header = headers[matchIdx];
+        mappings[field] = header;
         columnConfidence[field] = 100;
+        mappedFields.add(field);
+        mappedHeaders.add(header);
         if (isRequired) earnedRequiredWeight += weights[field];
-        diagnostics.push(`Mapped ${SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS].label} to user override "${headers[matchIdx]}".`);
-        return;
-      }
-    }
-
-    const info = SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS];
-    let bestMatch = '';
-    let bestScore = 0.0;
-
-    headers.forEach(header => {
-      const headerNorm = header.toLowerCase().trim();
-      
-      // 1. Exact match check
-      if (info.aliases.includes(headerNorm)) {
-        bestMatch = header;
-        bestScore = 1.0;
-        return;
-      }
-
-      // 2. Fuzzy mapping checks
-      info.aliases.forEach(alias => {
-        const score = stringSimilarity(headerNorm, alias);
-        if (score > bestScore) {
-          bestScore = score;
-          bestMatch = header;
-        }
-      });
-    });
-
-    // Quantity field safety override: Never leave Quantity unmapped when a reasonable quantity column exists
-    if (field === 'quantity' && bestScore < 0.80) {
-      headers.forEach(header => {
-        const headerNorm = header.toLowerCase().trim();
-        const containsQtyWord = /qty|quantity|vol|share|unit|lot|size|contract/i.test(headerNorm);
-        if (containsQtyWord) {
-          const tempScore = 0.85;
-          if (tempScore > bestScore) {
-            bestScore = tempScore;
-            bestMatch = header;
-          }
-        }
-      });
-    }
-
-    // Suggest match if score is above suggestion threshold (40%)
-    if (bestScore > 0) {
-      columnConfidence[field] = Math.round(bestScore * 100);
-      if (bestScore >= 0.40) {
-        mappings[field] = bestMatch;
-      }
-      
-      if (bestScore >= 0.80) {
-        if (isRequired) {
-          earnedRequiredWeight += weights[field];
-        }
-        diagnostics.push(`Auto-mapped ${info.label} to "${bestMatch}" (${Math.round(bestScore * 100)}% match).`);
-      } else if (bestScore >= 0.40) {
-        diagnostics.push(`Suggested ${info.label} to "${bestMatch}" (${Math.round(bestScore * 100)}% match, check manual mapping).`);
-      }
-    } else {
-      columnConfidence[field] = 0;
-      if (isRequired) {
-        diagnostics.push(`Required field ${info.label} is unmapped (no match found).`);
+        diagnostics.push(`Mapped ${SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS].label} to user override "${header}".`);
       }
     }
   });
 
-  const confidenceScore = earnedRequiredWeight / totalRequiredWeight;
+  // 2. Generate mapping candidates for remaining unmapped fields and headers
+  const candidates: { field: string; header: string; score: number }[] = [];
+  Object.keys(SCHEMA_FIELDS).forEach(field => {
+    if (mappedFields.has(field)) return;
+
+    const info = SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS];
+    headers.forEach(header => {
+      if (mappedHeaders.has(header)) return;
+
+      const headerNorm = header.toLowerCase().trim();
+      let score = 0.0;
+
+      // Exact match alias check
+      if (info.aliases.includes(headerNorm)) {
+        score = 1.0;
+      } else {
+        // Fuzzy alias checks
+        info.aliases.forEach(alias => {
+          const sim = stringSimilarity(headerNorm, alias);
+          if (sim > score) score = sim;
+        });
+      }
+
+      // Quantity safety override
+      if (field === 'quantity' && score < 0.80) {
+        const containsQtyWord = /qty|quantity|vol|share|unit|lot|size|contract/i.test(headerNorm);
+        if (containsQtyWord) {
+          score = Math.max(score, 0.85);
+        }
+      }
+
+      if (score > 0) {
+        candidates.push({ field, header, score });
+      }
+    });
+  });
+
+  // 3. Sort candidates by score descending
+  candidates.sort((a, b) => b.score - a.score);
+
+  // 4. Greedy match remaining unmapped pairs
+  candidates.forEach(c => {
+    if (mappedFields.has(c.field) || mappedHeaders.has(c.header)) return;
+
+    mappings[c.field] = c.header;
+    columnConfidence[c.field] = Math.round(c.score * 100);
+    mappedFields.add(c.field);
+    mappedHeaders.add(c.header);
+
+    const info = SCHEMA_FIELDS[c.field as keyof typeof SCHEMA_FIELDS];
+    const isRequired = weights[c.field] !== undefined;
+
+    if (c.score >= 0.80) {
+      if (isRequired) earnedRequiredWeight += weights[c.field];
+      diagnostics.push(`Auto-mapped ${info.label} to "${c.header}" (${Math.round(c.score * 100)}% match).`);
+    } else if (c.score >= 0.40) {
+      diagnostics.push(`Suggested ${info.label} to "${c.header}" (${Math.round(c.score * 100)}% match, check manual mapping).`);
+    }
+  });
+
+  // 5. Check unmapped required fields
+  Object.keys(SCHEMA_FIELDS).forEach(field => {
+    const isRequired = weights[field] !== undefined;
+    if (isRequired && !mappedFields.has(field)) {
+      columnConfidence[field] = 0;
+      diagnostics.push(`Required field ${SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS].label} is unmapped (no match found).`);
+    }
+  });
+
+  const confidenceScore = totalRequiredWeight > 0 ? (earnedRequiredWeight / totalRequiredWeight) : 0;
 
   return {
     mappings,
