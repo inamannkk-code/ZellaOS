@@ -1,6 +1,6 @@
 'use intelligence';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   Landmark, 
   ArrowLeftRight, 
@@ -18,7 +18,10 @@ interface TreasuryViewProps {
 }
 
 export default function TreasuryView({ openActionModal }: TreasuryViewProps) {
-  const { bankAccounts, brokers, ledger, netWorth, selectedBrokerId } = useStore();
+  const { bankAccounts, brokers, ledger, netWorth, selectedBrokerId, adjustBankAccountBalance } = useStore();
+  const [adjustingAccountId, setAdjustingAccountId] = useState<string | null>(null);
+  const [newBalanceVal, setNewBalanceVal] = useState<string>('');
+  const [adjustNotes, setAdjustNotes] = useState<string>('');
 
   // 1. Calculations
   const unallocatedCapital = bankAccounts.reduce((sum, ba) => sum + ba.currentBalance, 0);
@@ -174,22 +177,87 @@ export default function TreasuryView({ openActionModal }: TreasuryViewProps) {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {bankAccounts.map((ba) => (
-              <div key={ba.id} className="p-4 bg-white border border-gray-200/80 rounded-xl shadow-xs space-y-2">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h4 className="font-bold text-sm text-gray-800">{ba.accountNickname}</h4>
-                    <span className="text-[10px] text-gray-400">{ba.purpose}</span>
+            {bankAccounts.map((ba) => {
+              const isAdjusting = adjustingAccountId === ba.id;
+              return (
+                <div key={ba.id} className="p-4 bg-white border border-gray-200/80 rounded-xl shadow-xs space-y-2">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <h4 className="font-bold text-sm text-gray-800">{ba.accountNickname}</h4>
+                      <span className="text-[10px] text-gray-400">{ba.purpose}</span>
+                    </div>
+                    <span className="text-[9px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded font-bold uppercase">
+                      {ba.bankName}
+                    </span>
                   </div>
-                  <span className="text-[9px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded font-bold uppercase">
-                    {ba.bankName}
-                  </span>
+                  
+                  {isAdjusting ? (
+                    <form 
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        adjustBankAccountBalance(ba.id, Number(newBalanceVal), adjustNotes);
+                        setAdjustingAccountId(null);
+                      }}
+                      className="space-y-2 pt-2 border-t border-gray-100"
+                    >
+                      <div className="grid grid-cols-1 gap-2">
+                        <div>
+                          <label className="block text-[8px] font-extrabold text-gray-400 uppercase mb-0.5">Adjust Balance (₹)</label>
+                          <input 
+                            type="number" 
+                            required
+                            className="w-full px-2 py-1 text-xs rounded border border-gray-200 outline-none font-bold text-gray-700 bg-white"
+                            value={newBalanceVal}
+                            onChange={(e) => setNewBalanceVal(e.target.value)}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[8px] font-extrabold text-gray-400 uppercase mb-0.5">Notes / Reason</label>
+                          <input 
+                            type="text" 
+                            placeholder="e.g. Personal withdrawal"
+                            className="w-full px-2 py-1 text-xs rounded border border-gray-200 outline-none font-medium text-gray-600 bg-white"
+                            value={adjustNotes}
+                            onChange={(e) => setAdjustNotes(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-1.5 pt-1">
+                        <button 
+                          type="button"
+                          onClick={() => setAdjustingAccountId(null)}
+                          className="px-2 py-1 text-[9px] font-extrabold text-gray-500 hover:text-gray-700 bg-gray-50 hover:bg-gray-100 rounded transition-all uppercase cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button 
+                          type="submit"
+                          className="px-2 py-1 text-[9px] font-extrabold text-white bg-emerald-600 hover:bg-emerald-700 rounded transition-all uppercase cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="flex justify-between items-end pt-1">
+                      <div className="text-lg font-black text-gray-900">
+                        ₹{ba.currentBalance.toLocaleString('en-IN')}
+                      </div>
+                      <button
+                        onClick={() => {
+                          setAdjustingAccountId(ba.id);
+                          setNewBalanceVal(String(ba.currentBalance));
+                          setAdjustNotes('Personal Withdrawal');
+                        }}
+                        className="px-2 py-1 text-[9px] font-extrabold text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded transition-all uppercase cursor-pointer"
+                      >
+                        Adjust
+                      </button>
+                    </div>
+                  )}
                 </div>
-                <div className="text-lg font-black text-gray-900">
-                  ₹{ba.currentBalance.toLocaleString('en-IN')}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

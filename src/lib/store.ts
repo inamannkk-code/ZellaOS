@@ -39,6 +39,7 @@ interface ZellaState {
   login: (userId: string, pass: string) => boolean;
   logout: () => void;
   resetAllData: () => void;
+  adjustBankAccountBalance: (id: string, newBalance: number, notes?: string) => void;
 }
 
 export const useStore = create<ZellaState>((set) => ({
@@ -429,6 +430,54 @@ export const useStore = create<ZellaState>((set) => ({
       netWorth: mockNetWorth,
       aiInsights: mockAIInsights,
       vault: mockVault
+    });
+  },
+  
+  adjustBankAccountBalance: (id, newBalance, notes) => {
+    set((state) => {
+      const account = state.bankAccounts.find(ba => ba.id === id);
+      if (!account) return {};
+
+      const oldBalance = account.currentBalance;
+      const diff = newBalance - oldBalance;
+      if (diff === 0) return {};
+
+      // 1. Update the bank account balance
+      const updatedAccounts = state.bankAccounts.map((ba) => {
+        if (ba.id === id) {
+          return { ...ba, currentBalance: newBalance };
+        }
+        return ba;
+      });
+
+      // 2. Create a ledger entry for the adjustment
+      const isWithdrawal = diff < 0;
+      const ledgerEntry: CapitalLedgerEntry = {
+        id: `l_${Date.now()}`,
+        fromAccountName: isWithdrawal ? account.accountNickname : 'External Deposit',
+        toAccountName: isWithdrawal ? 'External Withdrawal' : account.accountNickname,
+        amount: Math.abs(diff),
+        date: new Date().toISOString().split('T')[0],
+        notes: notes || (isWithdrawal ? 'Personal Withdrawal (Manual Adjustment)' : 'External Deposit (Manual Adjustment)')
+      };
+
+      // 3. Update the matching Net Worth item
+      const updatedNetWorth = state.netWorth.map((nw) => {
+        if (nw.name === account.accountNickname) {
+          return {
+            ...nw,
+            value: newBalance,
+            updatedAt: new Date().toISOString().split('T')[0]
+          };
+        }
+        return nw;
+      });
+
+      return {
+        bankAccounts: updatedAccounts,
+        ledger: [ledgerEntry, ...state.ledger],
+        netWorth: updatedNetWorth
+      };
     });
   }
 }));

@@ -28,8 +28,8 @@ export default function LandingPage() {
   
   // Auth state
   const [showLogin, setShowLogin] = useState(false);
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState('inamannkk@gmail.com');
+  const [password, setPassword] = useState('zella2026');
   const [loginError, setLoginError] = useState('');
 
   const router = useRouter();
