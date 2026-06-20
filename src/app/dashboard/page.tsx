@@ -19,6 +19,8 @@ import PlaybookView from '@/components/dashboard/PlaybookView';
 import AICoachView from '@/components/dashboard/AICoachView';
 import SettingsView from '@/components/dashboard/SettingsView';
 
+import ImportHistoryView from '@/components/dashboard/ImportHistoryView';
+
 export default function WorkspacePage() {
   const { isLoggedIn, isHydrated, hydrateStore } = useStore();
   const router = useRouter();
@@ -70,6 +72,7 @@ export default function WorkspacePage() {
       {activeTab === 'vault' && <VaultView />}
       {activeTab === 'playbooks' && <PlaybookView />}
       {activeTab === 'ai-coach' && <AICoachView />}
+      {activeTab === 'import-history' && <ImportHistoryView />}
       {activeTab === 'settings' && <SettingsView />}
 
       {/* Global Raycast Ctrl+K CommandCenter overlay */}

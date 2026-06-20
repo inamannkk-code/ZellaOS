@@ -24,7 +24,8 @@ import {
   TrendingUp,
   ArrowLeftRight,
   Plus,
-  FileSpreadsheet
+  FileSpreadsheet,
+  History
 } from 'lucide-react';
 import { useStore } from '@/lib/store';
 
@@ -59,6 +60,7 @@ export default function AppLayout({ children, activeTab, onTabChange, openAction
     { id: 'vault', label: 'Vault', icon: FolderOpen },
     { id: 'playbooks', label: 'Playbooks', icon: Award },
     { id: 'ai-coach', label: 'AI Coach', icon: BrainCircuit },
+    { id: 'import-history', label: 'Import History', icon: History },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
 

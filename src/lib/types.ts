@@ -51,6 +51,25 @@ export interface Trade {
   mistakes?: string[]; // 'FOMO', 'Chasing Price', 'None', etc.
   lessonsLearned?: string;
   screenshots?: string[]; // Local / cloud image URLs
+  
+  // Custom V3 fields
+  returnPercentage?: number;
+  holdingPeriod?: string;
+  analysis?: string;
+  chartLink?: string;
+  stoplossValue?: number;
+  importBatchId?: string;
+}
+
+export interface ImportBatch {
+  id: string;
+  fileName: string;
+  uploadDate: string;
+  brokerName: string;
+  tradesCount: number;
+  failedRows: number;
+  status: 'Success' | 'Partial' | 'Failed';
+  tradeIds: string[];
 }
 
 export interface Playbook {

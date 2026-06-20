@@ -62,7 +62,7 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
     addBroker, 
     addGoal,
     playbooks,
-    importTrades
+    addImportBatch
   } = useStore();
 
   const [errorMsg, setErrorMsg] = useState('');
@@ -438,11 +438,28 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
 
   const triggerImport = () => {
     if (previewTrades.length === 0) return;
-    const tradesWithBroker = previewTrades.map(t => ({
+    const batchId = `batch_${Date.now()}`;
+    const tradesWithBroker = previewTrades.map((t, idx) => ({
       ...t,
-      brokerId: importBrokerId
+      id: `imported_${Date.now()}_${idx}`,
+      brokerId: importBrokerId,
+      importBatchId: batchId
     }));
-    importTrades(tradesWithBroker);
+    
+    const brokerObj = brokers.find(b => b.id === importBrokerId);
+    
+    const newBatch = {
+      id: batchId,
+      fileName: selectedFile ? selectedFile.name : 'Imported Statement.xlsx',
+      uploadDate: new Date().toISOString().split('T')[0],
+      brokerName: brokerObj ? brokerObj.name : detectedBrokerName,
+      tradesCount: tradesWithBroker.length,
+      failedRows: 0,
+      status: 'Success' as const,
+      tradeIds: tradesWithBroker.map(t => t.id)
+    };
+    
+    addImportBatch(newBatch, tradesWithBroker);
     setImportStep('success');
   };
 

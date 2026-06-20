@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { Broker, BankAccount, CapitalLedgerEntry, Trade, Playbook, Goal, NetWorthItem, AICoachInsight, FileVaultItem } from './types';
+import { Broker, BankAccount, CapitalLedgerEntry, Trade, Playbook, Goal, NetWorthItem, AICoachInsight, FileVaultItem, ImportBatch } from './types';
 import { mockBrokers, mockBankAccounts, mockLedger, mockTrades, mockPlaybooks, mockGoals, mockNetWorth, mockAIInsights, mockVault } from './mockData';
 
 // DB Auto-Sync Helpers
@@ -19,7 +19,8 @@ const syncState = async (state: any) => {
         goals: state.goals,
         netWorth: state.netWorth,
         aiInsights: state.aiInsights,
-        vault: state.vault
+        vault: state.vault,
+        importBatches: state.importBatches
       })
     });
   } catch (err) {
@@ -48,7 +49,8 @@ const syncMiddleware = (config: any) => (set: any, get: any, api: any) =>
           goals: state.goals,
           netWorth: state.netWorth,
           aiInsights: state.aiInsights,
-          vault: state.vault
+          vault: state.vault,
+          importBatches: state.importBatches
         };
         const currentDataStr = JSON.stringify(currentData);
         if (currentDataStr !== lastSyncedDataStr) {
@@ -71,6 +73,7 @@ interface ZellaState {
   netWorth: NetWorthItem[];
   aiInsights: AICoachInsight[];
   vault: FileVaultItem[];
+  importBatches: ImportBatch[];
   
   // Filters and active states
   selectedBrokerId: string; // 'all' or specific broker ID
@@ -86,6 +89,8 @@ interface ZellaState {
   addTrade: (trade: Omit<Trade, 'id'>) => void;
   updateTrade: (id: string, updates: Partial<Trade>) => void;
   importTrades: (newTrades: Omit<Trade, 'id'>[]) => void;
+  addImportBatch: (batch: ImportBatch, trades: Trade[]) => void;
+  deleteImportBatch: (id: string) => void;
   
   addBroker: (broker: Omit<Broker, 'id' | 'currentCapital' | 'totalPnL' | 'winRate' | 'tradesCount' | 'drawdown'>) => void;
   addBankAccount: (account: Omit<BankAccount, 'id' | 'currentBalance'> & { initialBalance: number }) => void;
@@ -135,7 +140,8 @@ export const useStore = create<ZellaState>(
             goals: json.data.goals || mockGoals,
             netWorth: json.data.netWorth || mockNetWorth,
             aiInsights: json.data.aiInsights || mockAIInsights,
-            vault: json.data.vault || mockVault
+            vault: json.data.vault || mockVault,
+            importBatches: json.data.importBatches || []
           };
           lastSyncedDataStr = JSON.stringify(currentData);
           set({
@@ -154,7 +160,8 @@ export const useStore = create<ZellaState>(
             goals: state.goals,
             netWorth: state.netWorth,
             aiInsights: state.aiInsights,
-            vault: state.vault
+            vault: state.vault,
+            importBatches: state.importBatches
           };
           lastSyncedDataStr = JSON.stringify(currentData);
           triggerSync();
@@ -174,6 +181,7 @@ export const useStore = create<ZellaState>(
   netWorth: mockNetWorth,
   aiInsights: mockAIInsights,
   vault: mockVault,
+  importBatches: [],
   
   isLoggedIn: false,
   login: (userId: string, pass: string) => {
@@ -355,6 +363,124 @@ export const useStore = create<ZellaState>(
       
       return {
         trades: updatedTrades,
+        brokers: updatedBrokers,
+        netWorth: updatedNetWorth,
+        goals: updatedGoals
+      };
+    });
+  },
+  
+  addImportBatch: (batch: ImportBatch, newTrades: Trade[]) => {
+    set((state: ZellaState) => {
+      const updatedTrades = [...newTrades, ...state.trades];
+      const updatedBatches = [batch, ...state.importBatches];
+      
+      const updatedBrokers = state.brokers.map((broker) => {
+        const brokerTrades = updatedTrades.filter(t => t.brokerId === broker.id && t.status === 'CLOSED');
+        const winRate = brokerTrades.length > 0 
+          ? (brokerTrades.filter(t => t.pnl > 0).length / brokerTrades.length) * 100 
+          : 0;
+        const totalPnL = brokerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+        
+        return {
+          ...broker,
+          currentCapital: broker.initialCapital + totalPnL,
+          totalPnL,
+          winRate: Math.round(winRate * 10) / 10,
+          tradesCount: brokerTrades.length,
+        };
+      });
+
+      const updatedNetWorth = state.netWorth.map((nw) => {
+        if (nw.category === 'Trading Accounts') {
+          const matchingBroker = updatedBrokers.find(b => nw.name.toLowerCase().includes(b.name.toLowerCase()));
+          if (matchingBroker) {
+            return {
+              ...nw,
+              value: matchingBroker.currentCapital,
+              updatedAt: new Date().toISOString().split('T')[0]
+            };
+          }
+        }
+        return nw;
+      });
+
+      const updatedGoals = state.goals.map((g) => {
+        if (g.type === 'PROFIT') {
+          const profit = updatedTrades
+            .filter(t => new Date(t.date) >= new Date(g.startDate) && new Date(t.date) <= new Date(g.endDate))
+            .reduce((sum, t) => sum + (t.pnl || 0), 0);
+          return {
+            ...g,
+            currentValue: profit,
+            isAchieved: profit >= g.targetValue
+          };
+        }
+        return g;
+      });
+      
+      return {
+        trades: updatedTrades,
+        importBatches: updatedBatches,
+        brokers: updatedBrokers,
+        netWorth: updatedNetWorth,
+        goals: updatedGoals
+      };
+    });
+  },
+
+  deleteImportBatch: (id: string) => {
+    set((state: ZellaState) => {
+      const updatedTrades = state.trades.filter(t => t.importBatchId !== id);
+      const updatedBatches = state.importBatches.filter(b => b.id !== id);
+      
+      const updatedBrokers = state.brokers.map((broker) => {
+        const brokerTrades = updatedTrades.filter(t => t.brokerId === broker.id && t.status === 'CLOSED');
+        const winRate = brokerTrades.length > 0 
+          ? (brokerTrades.filter(t => t.pnl > 0).length / brokerTrades.length) * 100 
+          : 0;
+        const totalPnL = brokerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+        
+        return {
+          ...broker,
+          currentCapital: broker.initialCapital + totalPnL,
+          totalPnL,
+          winRate: Math.round(winRate * 10) / 10,
+          tradesCount: brokerTrades.length,
+        };
+      });
+
+      const updatedNetWorth = state.netWorth.map((nw) => {
+        if (nw.category === 'Trading Accounts') {
+          const matchingBroker = updatedBrokers.find(b => nw.name.toLowerCase().includes(b.name.toLowerCase()));
+          if (matchingBroker) {
+            return {
+              ...nw,
+              value: matchingBroker.currentCapital,
+              updatedAt: new Date().toISOString().split('T')[0]
+            };
+          }
+        }
+        return nw;
+      });
+
+      const updatedGoals = state.goals.map((g) => {
+        if (g.type === 'PROFIT') {
+          const profit = updatedTrades
+            .filter(t => new Date(t.date) >= new Date(g.startDate) && new Date(t.date) <= new Date(g.endDate))
+            .reduce((sum, t) => sum + (t.pnl || 0), 0);
+          return {
+            ...g,
+            currentValue: profit,
+            isAchieved: profit >= g.targetValue
+          };
+        }
+        return g;
+      });
+      
+      return {
+        trades: updatedTrades,
+        importBatches: updatedBatches,
         brokers: updatedBrokers,
         netWorth: updatedNetWorth,
         goals: updatedGoals
@@ -551,7 +677,8 @@ export const useStore = create<ZellaState>(
       goals: mockGoals,
       netWorth: mockNetWorth,
       aiInsights: mockAIInsights,
-      vault: mockVault
+      vault: mockVault,
+      importBatches: []
     });
   },
   

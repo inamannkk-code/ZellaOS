@@ -10,7 +10,7 @@ const SCHEMA_FIELDS = {
   },
   side: {
     label: 'Side (BUY/SELL)',
-    aliases: ['side', 'type', 'buy/sell', 'transaction type', 'transaction_type', 'action', 'buy', 'sell', 'direction', 'b/s']
+    aliases: ['side', 'type', 'buy/sell', 'transaction type', 'transaction_type', 'action', 'buy', 'sell', 'direction', 'b/s', 'view', 'trade type', 'trade_type']
   },
   quantity: {
     label: 'Quantity',
@@ -38,7 +38,7 @@ const SCHEMA_FIELDS = {
   },
   pnl: {
     label: 'PnL / Profit',
-    aliases: ['pnl', 'realized pnl', 'realised_pnl', 'realized_pnl', 'profit', 'loss', 'net profit', 'net_profit', 'gain', 'gain/loss', 'net_pnl', 'net p&l', 'realized profit']
+    aliases: ['pnl', 'realized pnl', 'realised_pnl', 'realized_pnl', 'profit', 'loss', 'net profit', 'net_profit', 'gain', 'gain/loss', 'net_pnl', 'net p&l', 'realized profit', 'profit loss', 'profit/loss', 'p&l']
   },
   setup: {
     label: 'Strategy / Setup',
@@ -62,7 +62,7 @@ const SCHEMA_FIELDS = {
   },
   capital: {
     label: 'Capital Deployed',
-    aliases: ['capital', 'margin', 'amount', 'funds', 'investment', 'capital deployed', 'margin utilized', 'balance', 'equity', 'value']
+    aliases: ['capital', 'margin', 'amount', 'funds', 'investment', 'capital deployed', 'margin utilized', 'balance', 'equity', 'value', 'traded capital', 'traded_capital']
   },
   broker: {
     label: 'Execution Broker',
@@ -71,6 +71,26 @@ const SCHEMA_FIELDS = {
   notes: {
     label: 'Trade Notes',
     aliases: ['notes', 'note', 'comment', 'comments', 'remarks', 'description', 'journal notes', 'trade log']
+  },
+  return_percentage: {
+    label: 'Return Percentage',
+    aliases: ['return percentage', 'return_percentage', 'return %', 'return percent', 'roi', 'yield']
+  },
+  holding_period: {
+    label: 'Holding Period',
+    aliases: ['holding period', 'holding_period', 'duration', 'days', 'time held', 'holding time']
+  },
+  analysis: {
+    label: 'Analysis',
+    aliases: ['analysis', 'trade analysis', 'trade_analysis', 'remarks', 'reasoning']
+  },
+  emotion: {
+    label: 'Emotion',
+    aliases: ['emotion', 'psychology', 'mindset', 'feeling']
+  },
+  chart_link: {
+    label: 'Chart Link',
+    aliases: ['chart link', 'chart_link', 'screenshot url', 'screenshot_url', 'chart', 'image link']
   }
 };
 
@@ -522,9 +542,9 @@ export async function POST(request: NextRequest) {
       const rawSide = String(getVal('side') || 'BUY').toUpperCase();
       const side: 'BUY' | 'SELL' = (rawSide.startsWith('S') || rawSide.includes('SELL')) ? 'SELL' : 'BUY';
       
-      const quantity = Math.abs(parseInt(String(getVal('quantity') || '0'))) || 0;
-      const price = getVal('price') !== null && String(getVal('price')).trim() !== '' ? parseFloat(String(getVal('price'))) : null;
-      const exit_price = getVal('exit_price') !== null && String(getVal('exit_price')).trim() !== '' ? parseFloat(String(getVal('exit_price'))) : null;
+      let quantity = Math.abs(parseInt(String(getVal('quantity') || '0'))) || 0;
+      let price = getVal('price') !== null && String(getVal('price')).trim() !== '' ? parseFloat(String(getVal('price'))) : null;
+      let exit_price = getVal('exit_price') !== null && String(getVal('exit_price')).trim() !== '' ? parseFloat(String(getVal('exit_price'))) : null;
       
       const rawDate = getVal('trade_date');
       const date = rawDate ? parseFlexibleDate(String(rawDate)) : new Date().toISOString();
@@ -533,7 +553,7 @@ export async function POST(request: NextRequest) {
       const exit_date = rawExitDate ? parseFlexibleDate(String(rawExitDate)) : null;
 
       const rawPnL = getVal('pnl');
-      const pnl = rawPnL !== null && String(rawPnL).trim() !== '' ? parseFloat(String(rawPnL)) : null;
+      let pnl = rawPnL !== null && String(rawPnL).trim() !== '' ? parseFloat(String(rawPnL)) : null;
 
       const brokerage = parseFloat(String(getVal('brokerage') || '0')) || 0;
       const setup = String(getVal('setup') || 'Statement Import').trim();
@@ -543,13 +563,41 @@ export async function POST(request: NextRequest) {
       const rr = getVal('rr') !== null && String(getVal('rr')).trim() !== '' ? parseFloat(String(getVal('rr'))) : 2.0;
 
       const rawCapital = getVal('capital');
-      const capital = rawCapital !== null && String(rawCapital).trim() !== '' ? parseFloat(String(rawCapital)) : null;
+      let capital = rawCapital !== null && String(rawCapital).trim() !== '' ? parseFloat(String(rawCapital)) : null;
 
       const rawBroker = getVal('broker');
       const broker = rawBroker ? String(rawBroker).trim() : null;
 
       const rawNotes = getVal('notes');
       const notes = rawNotes ? String(rawNotes).trim() : null;
+
+      // Extract V3 custom fields
+      const return_percentage = getVal('return_percentage') !== null && String(getVal('return_percentage')).trim() !== '' ? parseFloat(String(getVal('return_percentage')).replace(/%/g, '')) : null;
+      const holding_period = getVal('holding_period') !== null ? String(getVal('holding_period')).trim() : null;
+      const analysis = getVal('analysis') !== null ? String(getVal('analysis')).trim() : null;
+      const emotion = getVal('emotion') !== null ? String(getVal('emotion')).trim() : null;
+      const chart_link = getVal('chart_link') !== null ? String(getVal('chart_link')).trim() : null;
+
+      // Robust fallback calculation for price/qty/exit_price from Capital & PnL
+      if (quantity === 0) {
+        if (capital && capital > 0) {
+          quantity = 1;
+          price = capital;
+          if (pnl !== null) {
+            exit_price = side === 'BUY' ? (price + pnl) : (price - pnl);
+          } else {
+            exit_price = price;
+          }
+        }
+      } else {
+        if (price === null && capital && capital > 0) {
+          price = capital / quantity;
+        }
+      }
+
+      if (price !== null && exit_price === null && pnl !== null && quantity > 0) {
+        exit_price = side === 'BUY' ? price + (pnl / quantity) : price - (pnl / quantity);
+      }
 
       dataRecords.push({
         date,
@@ -567,7 +615,12 @@ export async function POST(request: NextRequest) {
         rr,
         capital,
         broker,
-        notes
+        notes,
+        return_percentage,
+        holding_period,
+        analysis,
+        emotion,
+        chart_link
       });
     });
 
@@ -634,9 +687,14 @@ export async function POST(request: NextRequest) {
           status: isClosed ? 'CLOSED' : 'OPEN',
           tags: ['Imported'],
           notes: customNotes.trim() || `Imported pre-paired trade. Exit Date: ${record.exit_date ? new Date(record.exit_date).toLocaleDateString() : '-'}`,
-          emotion: 'Disciplined',
+          emotion: record.emotion || 'Disciplined',
           mistakes: [],
-          lessonsLearned: 'Universal statement import.'
+          lessonsLearned: 'Universal statement import.',
+          returnPercentage: record.return_percentage !== null && record.return_percentage !== undefined ? record.return_percentage : undefined,
+          holdingPeriod: record.holding_period || undefined,
+          analysis: record.analysis || undefined,
+          chartLink: record.chart_link || undefined,
+          stoplossValue: record.sl !== null && record.sl !== undefined ? record.sl : undefined
         });
       });
     } else {
