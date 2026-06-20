@@ -544,7 +544,7 @@ export default function LandingPage() {
                 <input
                   type="text"
                   required
-                  placeholder="abhinn or pareekabhinn@gmail.com"
+                  placeholder="inamul or inamannkk@gmail.com"
                   className="w-full px-3 py-2 text-xs rounded-lg glass-input bg-white font-medium"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
@@ -566,8 +566,8 @@ export default function LandingPage() {
               {/* Helper credentials */}
               <div className="p-3 bg-emerald-50/50 border border-emerald-200/50 rounded-xl text-[10px] text-emerald-800 space-y-1 font-medium">
                 <div className="font-bold uppercase tracking-wider text-[9px] text-emerald-900">Default Credentials</div>
-                <div>Username: <code className="bg-emerald-100 px-1 rounded">abhinn</code></div>
-                <div>Email: <code className="bg-emerald-100 px-1 rounded">pareekabhinn@gmail.com</code></div>
+                <div>Username: <code className="bg-emerald-100 px-1 rounded">inamul</code></div>
+                <div>Email: <code className="bg-emerald-100 px-1 rounded">inamannkk@gmail.com</code></div>
                 <div>Password: <code className="bg-emerald-100 px-1 rounded">zella2026</code></div>
               </div>
 

@@ -5,7 +5,7 @@ import Papa from 'papaparse';
 // Rules Engine mappings for standard columns to aliases
 const SCHEMA_FIELDS = {
   symbol: {
-    label: 'Symbol',
+    label: 'Symbol / Ticker',
     aliases: ['symbol', 'ticker', 'instrument', 'stock', 'traded in', 'traded_in', 'contract', 'isin', 'script', 'security']
   },
   side: {
@@ -14,10 +14,14 @@ const SCHEMA_FIELDS = {
   },
   quantity: {
     label: 'Quantity',
-    aliases: ['quantity', 'qty', 'volume', 'filled quantity', 'fill_quantity', 'shares', 'size', 'filled_qty', 'qty_filled']
+    aliases: [
+      'qty', 'quantity', 'trade quantity', 'executed quantity', 'filled quantity', 'net quantity',
+      'shares', 'units', 'lots', 'lot size', 'volume', 'volume traded', 'buy quantity',
+      'sell quantity', 'traded quantity', 'QTY', 'qty', 'QUANTITY'
+    ]
   },
   price: {
-    label: 'Entry/Execution Price',
+    label: 'Entry Price',
     aliases: ['price', 'avg price', 'average price', 'execution price', 'trade price', 'fill price', 'rate', 'execution_price', 'entry price', 'entry_price', 'entry rate', 'buy price', 'buy_price']
   },
   exit_price: {
@@ -25,7 +29,7 @@ const SCHEMA_FIELDS = {
     aliases: ['exit price', 'exit_price', 'exit rate', 'sell price', 'sell_price', 'close price', 'close_price', 'exit avg price', 'exit_avg_price']
   },
   trade_date: {
-    label: 'Trade Date',
+    label: 'Trade Date / Time',
     aliases: ['date', 'trade date', 'trade_date', 'execution date', 'trade time', 'trade_time', 'time', 'entry date', 'entry_date', 'date opened', 'date_opened', 'open date', 'open_date', 'date_time']
   },
   exit_date: {
@@ -33,8 +37,8 @@ const SCHEMA_FIELDS = {
     aliases: ['exit date', 'exit_date', 'date closed', 'date_closed', 'close date', 'close_date', 'exit time', 'exit_time']
   },
   pnl: {
-    label: 'PnL',
-    aliases: ['pnl', 'realized pnl', 'realised_pnl', 'realized_pnl', 'profit', 'loss', 'net profit', 'net_profit', 'gain', 'gain/loss', 'net_pnl', 'net p&l']
+    label: 'PnL / Profit',
+    aliases: ['pnl', 'realized pnl', 'realised_pnl', 'realized_pnl', 'profit', 'loss', 'net profit', 'net_profit', 'gain', 'gain/loss', 'net_pnl', 'net p&l', 'realized profit']
   },
   setup: {
     label: 'Strategy / Setup',
@@ -55,6 +59,18 @@ const SCHEMA_FIELDS = {
   rr: {
     label: 'Risk-Reward Ratio',
     aliases: ['rr', 'r:r', 'risk reward', 'risk_reward', 'risk to reward', 'risk_to_reward_ratio']
+  },
+  capital: {
+    label: 'Capital Deployed',
+    aliases: ['capital', 'margin', 'amount', 'funds', 'investment', 'capital deployed', 'margin utilized', 'balance', 'equity', 'value']
+  },
+  broker: {
+    label: 'Execution Broker',
+    aliases: ['broker', 'platform', 'exchange', 'account', 'demat', 'demat provider', 'broker name', 'execution platform']
+  },
+  notes: {
+    label: 'Trade Notes',
+    aliases: ['notes', 'note', 'comment', 'comments', 'remarks', 'description', 'journal notes', 'trade log']
   }
 };
 
@@ -81,38 +97,80 @@ function levenshtein(s1: string, s2: string): number {
   return track[s2.length][s1.length];
 }
 
-// Similarity calculator
+// Similarity calculator with semantic word-boundary, substring, and Levenshtein matching
 function stringSimilarity(s1: string, s2: string): number {
   const str1 = s1.toLowerCase().trim();
   const str2 = s2.toLowerCase().trim();
   if (str1 === str2) return 1.0;
-  if (str1.includes(str2) || str2.includes(str1)) {
-    return 0.85; // boost substring match
+
+  // Exact word boundary matches (semantic similarity)
+  const words1 = str1.split(/[^a-z0-9]+/);
+  const words2 = str2.split(/[^a-z0-9]+/);
+  const intersection = words1.filter(w => words2.includes(w));
+  
+  if (intersection.length > 0) {
+    const isImportantKeyword = intersection.some(w => 
+      [
+        // Quantity terms
+        'qty', 'quantity', 'shares', 'units', 'lots', 'lot', 'size', 'volume', 'vol', 'contract', 'contracts',
+        // Symbol terms
+        'symbol', 'ticker', 'instrument', 'stock',
+        // Date terms
+        'date', 'time', 'entry', 'exit',
+        // Side terms
+        'side', 'action', 'buy', 'sell', 'direction',
+        // Price terms
+        'price', 'rate', 'execution', 'avg', 'average',
+        // PnL terms
+        'pnl', 'profit', 'loss', 'gain', 'realized', 'realised',
+        // Setup terms
+        'strategy', 'setup', 'playbook',
+        // Capital terms
+        'capital', 'margin', 'investment', 'amount',
+        // Broker terms
+        'broker', 'platform', 'exchange', 'demat',
+        // Notes terms
+        'notes', 'note', 'comment', 'comments', 'remarks'
+      ].includes(w)
+    );
+    if (isImportantKeyword) {
+      return 0.90 + (intersection.length / Math.max(words1.length, words2.length)) * 0.08;
+    }
   }
+
+  // Substring matching
+  if (str1.includes(str2) || str2.includes(str1)) {
+    return 0.85;
+  }
+
+  // Levenshtein similarity fallback
   const longer = str1.length > str2.length ? str1 : str2;
   const shorter = str1.length > str2.length ? str2 : str1;
   const longerLength = longer.length;
-  if (longerLength === 0) {
-    return 1.0;
-  }
-  return (longerLength - levenshtein(longer, shorter)) / longerLength;
+  if (longerLength === 0) return 1.0;
+
+  const levDist = levenshtein(longer, shorter);
+  const levScore = (longerLength - levDist) / longerLength;
+  return levScore > 0.6 ? levScore : 0.0;
 }
 
 // AI Mapping engine with overrides
 function mapColumns(headers: string[], customMappings: Record<string, string> = {}): {
   mappings: Record<string, string>;
   confidenceScore: number;
+  columnConfidence: Record<string, number>;
   diagnostics: string[];
 } {
   const mappings: Record<string, string> = {};
+  const columnConfidence: Record<string, number> = {};
   const diagnostics: string[] = [];
   
   // Weights representing core fields for confidence score
   const weights: Record<string, number> = {
-    symbol: 0.3,
+    symbol: 0.25,
     side: 0.2,
     quantity: 0.2,
-    trade_date: 0.1,
+    trade_date: 0.15,
     price: 0.1,
     pnl: 0.1
   };
@@ -132,6 +190,7 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
       const matchIdx = headers.findIndex(h => h.toLowerCase().trim() === overrideVal.toLowerCase().trim());
       if (matchIdx !== -1) {
         mappings[field] = headers[matchIdx];
+        columnConfidence[field] = 100;
         if (isRequired) earnedRequiredWeight += weights[field];
         diagnostics.push(`Mapped ${SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS].label} to user override "${headers[matchIdx]}".`);
         return;
@@ -162,14 +221,41 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
       });
     });
 
-    if (bestScore >= 0.75) {
-      mappings[field] = bestMatch;
-      if (isRequired) {
-        earnedRequiredWeight += weights[field];
+    // Quantity field safety override: Never leave Quantity unmapped when a reasonable quantity column exists
+    if (field === 'quantity' && bestScore < 0.80) {
+      headers.forEach(header => {
+        const headerNorm = header.toLowerCase().trim();
+        const containsQtyWord = /qty|quantity|vol|share|unit|lot|size|contract/i.test(headerNorm);
+        if (containsQtyWord) {
+          const tempScore = 0.85;
+          if (tempScore > bestScore) {
+            bestScore = tempScore;
+            bestMatch = header;
+          }
+        }
+      });
+    }
+
+    // Suggest match if score is above suggestion threshold (40%)
+    if (bestScore > 0) {
+      columnConfidence[field] = Math.round(bestScore * 100);
+      if (bestScore >= 0.40) {
+        mappings[field] = bestMatch;
       }
-      diagnostics.push(`Auto-mapped ${info.label} to "${bestMatch}" (${Math.round(bestScore * 100)}% match).`);
-    } else if (isRequired) {
-      diagnostics.push(`Required field ${info.label} is unmapped.`);
+      
+      if (bestScore >= 0.80) {
+        if (isRequired) {
+          earnedRequiredWeight += weights[field];
+        }
+        diagnostics.push(`Auto-mapped ${info.label} to "${bestMatch}" (${Math.round(bestScore * 100)}% match).`);
+      } else if (bestScore >= 0.40) {
+        diagnostics.push(`Suggested ${info.label} to "${bestMatch}" (${Math.round(bestScore * 100)}% match, check manual mapping).`);
+      }
+    } else {
+      columnConfidence[field] = 0;
+      if (isRequired) {
+        diagnostics.push(`Required field ${info.label} is unmapped (no match found).`);
+      }
     }
   });
 
@@ -178,11 +264,12 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
   return {
     mappings,
     confidenceScore: Math.round(confidenceScore * 100),
+    columnConfidence,
     diagnostics
   };
 }
 
-// Scans grid to locate the header row
+// Scans grid to locate the header row using count and score sums
 function detectHeaderRow(grid: any[][]): {
   headerRowIndex: number;
   headers: string[];
@@ -191,6 +278,7 @@ function detectHeaderRow(grid: any[][]): {
   let bestRowIndex = -1;
   let bestRowHeaders: string[] = [];
   let maxMatchedCount = 0;
+  let bestRowScore = 0;
   const diagnostics: string[] = [];
 
   const rowsToScan = Math.min(grid.length, 100);
@@ -202,29 +290,39 @@ function detectHeaderRow(grid: any[][]): {
     if (cells.length < 3) continue;
 
     let matchCount = 0;
+    let rowScoreSum = 0;
+    
     cells.forEach(cell => {
       let isMatch = false;
+      let maxCellScore = 0;
       for (const field of Object.keys(SCHEMA_FIELDS)) {
         const info = SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS];
         if (info.aliases.includes(cell)) {
           isMatch = true;
+          maxCellScore = 1.0;
           break;
         }
         for (const alias of info.aliases) {
-          if (stringSimilarity(cell, alias) >= 0.8) {
+          const score = stringSimilarity(cell, alias);
+          if (score >= 0.8 && score > maxCellScore) {
             isMatch = true;
-            break;
+            maxCellScore = score;
           }
         }
-        if (isMatch) break;
       }
-      if (isMatch) matchCount++;
+      if (isMatch) {
+        matchCount++;
+        rowScoreSum += maxCellScore;
+      }
     });
 
-    if (matchCount >= 3 && matchCount > maxMatchedCount) {
-      maxMatchedCount = matchCount;
-      bestRowIndex = r;
-      bestRowHeaders = row.map(cell => String(cell || '').trim());
+    if (matchCount >= 3) {
+      if (matchCount > maxMatchedCount || (matchCount === maxMatchedCount && rowScoreSum > bestRowScore)) {
+        maxMatchedCount = matchCount;
+        bestRowScore = rowScoreSum;
+        bestRowIndex = r;
+        bestRowHeaders = row.map(cell => String(cell || '').trim());
+      }
     }
   }
 
@@ -373,6 +471,15 @@ export async function POST(request: NextRequest) {
       const tp = getVal('take_profit') !== null && String(getVal('take_profit')).trim() !== '' ? parseFloat(String(getVal('take_profit'))) : null;
       const rr = getVal('rr') !== null && String(getVal('rr')).trim() !== '' ? parseFloat(String(getVal('rr'))) : 2.0;
 
+      const rawCapital = getVal('capital');
+      const capital = rawCapital !== null && String(rawCapital).trim() !== '' ? parseFloat(String(rawCapital)) : null;
+
+      const rawBroker = getVal('broker');
+      const broker = rawBroker ? String(rawBroker).trim() : null;
+
+      const rawNotes = getVal('notes');
+      const notes = rawNotes ? String(rawNotes).trim() : null;
+
       dataRecords.push({
         date,
         symbol,
@@ -386,7 +493,10 @@ export async function POST(request: NextRequest) {
         setup,
         sl,
         tp,
-        rr
+        rr,
+        capital,
+        broker,
+        notes
       });
     });
 
@@ -432,6 +542,14 @@ export async function POST(request: NextRequest) {
           calculatedPnL = null;
         }
 
+        let customNotes = record.notes || '';
+        if (record.capital) {
+          customNotes = `Capital Deployed: ₹${record.capital.toLocaleString('en-IN')}. ${customNotes}`;
+        }
+        if (record.broker) {
+          customNotes = `Broker: ${record.broker}. ${customNotes}`;
+        }
+
         finalTrades.push({
           date: record.date,
           symbol: record.symbol,
@@ -444,7 +562,7 @@ export async function POST(request: NextRequest) {
           rr: record.rr || 2.0,
           status: isClosed ? 'CLOSED' : 'OPEN',
           tags: ['Imported'],
-          notes: `Imported pre-paired trade. Exit Date: ${record.exit_date ? new Date(record.exit_date).toLocaleDateString() : '-'}`,
+          notes: customNotes.trim() || `Imported pre-paired trade. Exit Date: ${record.exit_date ? new Date(record.exit_date).toLocaleDateString() : '-'}`,
           emotion: 'Disciplined',
           mistakes: [],
           lessonsLearned: 'Universal statement import.'
@@ -461,8 +579,8 @@ export async function POST(request: NextRequest) {
 
       Object.keys(groups).forEach(symbol => {
         const symbolExecs = groups[symbol];
-        const buyQueue: { date: string; qty: number; price: number; fees: number; setup: string }[] = [];
-        const sellQueue: { date: string; qty: number; price: number; fees: number; setup: string }[] = [];
+        const buyQueue: { date: string; qty: number; price: number; fees: number; setup: string; notes?: string; broker?: string; capital?: number }[] = [];
+        const sellQueue: { date: string; qty: number; price: number; fees: number; setup: string; notes?: string; broker?: string; capital?: number }[] = [];
 
         symbolExecs.forEach(exec => {
           let remainingQty = exec.quantity;
@@ -475,6 +593,16 @@ export async function POST(request: NextRequest) {
               const matchedQty = Math.min(firstSell.qty, remainingQty);
               const tradePnL = (firstSell.price - execPrice) * matchedQty - (unitFees * matchedQty) - (firstSell.fees * matchedQty);
               
+              let customNotes = exec.notes || firstSell.notes || '';
+              if (exec.capital || firstSell.capital) {
+                const capVal = exec.capital || firstSell.capital;
+                customNotes = `Capital Deployed: ₹${capVal?.toLocaleString('en-IN')}. ${customNotes}`;
+              }
+              if (exec.broker || firstSell.broker) {
+                const brokerVal = exec.broker || firstSell.broker;
+                customNotes = `Broker: ${brokerVal}. ${customNotes}`;
+              }
+
               finalTrades.push({
                 date: exec.date,
                 symbol: symbol,
@@ -487,7 +615,7 @@ export async function POST(request: NextRequest) {
                 rr: 2.0,
                 status: 'CLOSED',
                 tags: ['Imported'],
-                notes: `FIFO Paired Executions. BUY: ${new Date(exec.date).toLocaleString()}, SELL: ${new Date(firstSell.date).toLocaleString()}`,
+                notes: `FIFO Paired Executions. BUY: ${new Date(exec.date).toLocaleString()}, SELL: ${new Date(firstSell.date).toLocaleString()}. ${customNotes}`.trim(),
                 emotion: 'Disciplined',
                 mistakes: [],
                 lessonsLearned: 'Imported executions.'
@@ -506,7 +634,10 @@ export async function POST(request: NextRequest) {
                 qty: remainingQty,
                 price: execPrice,
                 fees: unitFees,
-                setup: exec.setup
+                setup: exec.setup,
+                notes: exec.notes || undefined,
+                broker: exec.broker || undefined,
+                capital: exec.capital || undefined
               });
             }
           } else {
@@ -515,6 +646,16 @@ export async function POST(request: NextRequest) {
               const firstBuy = buyQueue[0];
               const matchedQty = Math.min(firstBuy.qty, remainingQty);
               const tradePnL = (execPrice - firstBuy.price) * matchedQty - (unitFees * matchedQty) - (firstBuy.fees * matchedQty);
+
+              let customNotes = exec.notes || firstBuy.notes || '';
+              if (exec.capital || firstBuy.capital) {
+                const capVal = exec.capital || firstBuy.capital;
+                customNotes = `Capital Deployed: ₹${capVal?.toLocaleString('en-IN')}. ${customNotes}`;
+              }
+              if (exec.broker || firstBuy.broker) {
+                const brokerVal = exec.broker || firstBuy.broker;
+                customNotes = `Broker: ${brokerVal}. ${customNotes}`;
+              }
 
               finalTrades.push({
                 date: firstBuy.date,
@@ -528,7 +669,7 @@ export async function POST(request: NextRequest) {
                 rr: 2.0,
                 status: 'CLOSED',
                 tags: ['Imported'],
-                notes: `FIFO Paired Executions. BUY: ${new Date(firstBuy.date).toLocaleString()}, SELL: ${new Date(exec.date).toLocaleString()}`,
+                notes: `FIFO Paired Executions. BUY: ${new Date(firstBuy.date).toLocaleString()}, SELL: ${new Date(exec.date).toLocaleString()}. ${customNotes}`.trim(),
                 emotion: 'Disciplined',
                 mistakes: [],
                 lessonsLearned: 'Imported executions.'
@@ -547,7 +688,10 @@ export async function POST(request: NextRequest) {
                 qty: remainingQty,
                 price: execPrice,
                 fees: unitFees,
-                setup: exec.setup
+                setup: exec.setup,
+                notes: exec.notes || undefined,
+                broker: exec.broker || undefined,
+                capital: exec.capital || undefined
               });
             }
           }
@@ -555,6 +699,14 @@ export async function POST(request: NextRequest) {
 
         // Leftover buys as OPEN trades
         buyQueue.forEach(buy => {
+          let customNotes = buy.notes || '';
+          if (buy.capital) {
+            customNotes = `Capital Deployed: ₹${buy.capital.toLocaleString('en-IN')}. ${customNotes}`;
+          }
+          if (buy.broker) {
+            customNotes = `Broker: ${buy.broker}. ${customNotes}`;
+          }
+
           finalTrades.push({
             date: buy.date,
             symbol: symbol,
@@ -567,7 +719,7 @@ export async function POST(request: NextRequest) {
             rr: 2.0,
             status: 'OPEN',
             tags: ['Imported', 'Open Position'],
-            notes: `Open buy execution.`,
+            notes: `Open buy execution. ${customNotes}`.trim(),
             emotion: 'Disciplined',
             mistakes: [],
             lessonsLearned: ''
@@ -576,6 +728,14 @@ export async function POST(request: NextRequest) {
 
         // Leftover sells as OPEN trades
         sellQueue.forEach(sell => {
+          let customNotes = sell.notes || '';
+          if (sell.capital) {
+            customNotes = `Capital Deployed: ₹${sell.capital.toLocaleString('en-IN')}. ${customNotes}`;
+          }
+          if (sell.broker) {
+            customNotes = `Broker: ${sell.broker}. ${customNotes}`;
+          }
+
           finalTrades.push({
             date: sell.date,
             symbol: symbol,
@@ -588,7 +748,7 @@ export async function POST(request: NextRequest) {
             rr: 2.0,
             status: 'OPEN',
             tags: ['Imported', 'Open Position'],
-            notes: `Open short execution.`,
+            notes: `Open short execution. ${customNotes}`.trim(),
             emotion: 'Disciplined',
             mistakes: [],
             lessonsLearned: ''
@@ -607,6 +767,7 @@ export async function POST(request: NextRequest) {
       success: true,
       detectedRow: headerResult.headerRowIndex + 1,
       confidenceScore: mappingResult.confidenceScore,
+      columnConfidence: mappingResult.columnConfidence,
       diagnostics: allDiagnose.join(' \n'),
       columnMappings: mappings,
       detectedColumns: headerResult.headers,

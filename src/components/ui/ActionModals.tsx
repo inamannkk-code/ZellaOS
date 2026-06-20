@@ -6,20 +6,45 @@ import { X, Landmark, Briefcase, ArrowLeftRight, Target, PlusCircle, AlertCircle
 import { useStore } from '@/lib/store';
 import * as XLSX from 'xlsx';
 
+const getShortLabel = (key: string) => {
+  const labels: Record<string, string> = {
+    symbol: 'Symbol',
+    side: 'Side',
+    quantity: 'Quantity',
+    price: 'Entry Price',
+    exit_price: 'Exit Price',
+    trade_date: 'Trade Date',
+    exit_date: 'Exit Date',
+    pnl: 'PnL',
+    setup: 'Strategy',
+    brokerage: 'Brokerage',
+    stop_loss: 'Stop Loss',
+    take_profit: 'Take Profit',
+    rr: 'Risk-Reward',
+    capital: 'Capital',
+    broker: 'Broker',
+    notes: 'Notes'
+  };
+  return labels[key] || key;
+};
+
 const CORE_IMPORT_FIELDS = [
-  { key: 'symbol', label: 'Symbol / Ticker', required: true },
+  { key: 'symbol', label: 'Symbol / Ticker / Instrument', required: true },
   { key: 'side', label: 'Side (BUY/SELL)', required: true },
   { key: 'quantity', label: 'Quantity / Volume', required: true },
-  { key: 'price', label: 'Entry/Execution Price', required: true },
+  { key: 'price', label: 'Entry Price', required: true },
   { key: 'exit_price', label: 'Exit Price (Optional)', required: false },
   { key: 'trade_date', label: 'Trade Date / Time', required: true },
   { key: 'exit_date', label: 'Exit Date (Optional)', required: false },
-  { key: 'pnl', label: 'Realized PnL (Optional)', required: false },
+  { key: 'pnl', label: 'PnL / Profit (Optional)', required: false },
   { key: 'setup', label: 'Strategy / Setup (Optional)', required: false },
   { key: 'brokerage', label: 'Brokerage / Fees (Optional)', required: false },
   { key: 'stop_loss', label: 'Stop Loss (Optional)', required: false },
   { key: 'take_profit', label: 'Take Profit (Optional)', required: false },
-  { key: 'rr', label: 'Risk-Reward Ratio (Optional)', required: false }
+  { key: 'rr', label: 'Risk-Reward Ratio (Optional)', required: false },
+  { key: 'capital', label: 'Capital Deployed (Optional)', required: false },
+  { key: 'broker', label: 'Execution Broker (Optional)', required: false },
+  { key: 'notes', label: 'Trade Notes (Optional)', required: false }
 ];
 
 interface ActionModalsProps {
@@ -102,7 +127,10 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
   const [diagnosticsText, setDiagnosticsText] = useState<string>('');
   const [detectedColumns, setDetectedColumns] = useState<string[]>([]);
   const [columnMappings, setColumnMappings] = useState<Record<string, string>>({});
+  const [columnConfidence, setColumnConfidence] = useState<Record<string, number>>({});
+  const [editingFields, setEditingFields] = useState<Record<string, boolean>>({});
   const [isUploading, setIsUploading] = useState<boolean>(false);
+  const [autoMappedAll, setAutoMappedAll] = useState<boolean>(false);
   const [rawExecutionsCount, setRawExecutionsCount] = useState<number>(0);
 
   // Synchronize dynamic lists on modal open
@@ -140,6 +168,8 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
       setDiagnosticsText('');
       setDetectedColumns([]);
       setColumnMappings({});
+      setColumnConfidence({});
+      setEditingFields({});
       setRawExecutionsCount(0);
       setIsUploading(false);
     }
@@ -310,8 +340,11 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
     setDiagnosticsText('');
     setDetectedColumns([]);
     setColumnMappings({});
+    setColumnConfidence({});
+    setEditingFields({});
     setRawExecutionsCount(0);
     setIsUploading(false);
+    setAutoMappedAll(false);
   };
 
   const processFile = async (file: File, updatedMappings: Record<string, string> = {}) => {
@@ -335,6 +368,7 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
         setDiagnosticsText(result.diagnostics || '');
         setDetectedColumns(result.detectedColumns || []);
         setColumnMappings(result.columnMappings || {});
+        setColumnConfidence(result.columnConfidence || {});
         setPreviewTrades(result.trades || []);
         setRawExecutionsCount(result.rawExecutionsCount || 0);
         setImportStep('mapping');
@@ -357,8 +391,23 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
       [field]: rawHeaderValue
     };
     setColumnMappings(nextMappings);
+    
+    // Mark as manually edited by user
+    setEditingFields(prev => ({
+      ...prev,
+      [field]: true
+    }));
+
     if (selectedFile) {
       processFile(selectedFile, nextMappings);
+    }
+  };
+
+  const triggerAutoMapAll = () => {
+    setAutoMappedAll(true);
+    setEditingFields({});
+    if (selectedFile) {
+      processFile(selectedFile, {});
     }
   };
 
@@ -1002,6 +1051,21 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
                     </div>
                   </div>
 
+                  {/* Auto Map All Columns Button */}
+                  <div className="flex justify-between items-center bg-gray-50 border border-gray-200/60 p-3 rounded-xl">
+                    <div className="text-left">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Intelligent Mapping</span>
+                      <p className="text-[11px] text-gray-600 font-medium">Re-run automatic detection for all columns</p>
+                    </div>
+                    <button
+                      onClick={triggerAutoMapAll}
+                      className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm transition-all flex items-center gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Auto Map All Columns</span>
+                    </button>
+                  </div>
+
                   {/* Diagnostics Console */}
                   {diagnosticsText && (
                     <div>
@@ -1015,26 +1079,99 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
                   {/* Dynamic Column Mapping Dropdowns */}
                   <div>
                     <label className="block text-[10px] font-bold text-gray-400 uppercase mb-2">Configure Schema Mappings</label>
-                    <div className="grid grid-cols-2 gap-2 max-h-[220px] overflow-y-auto pr-1 border border-gray-100 rounded-lg p-2 bg-gray-50/50">
+                    <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1 border border-gray-100 rounded-lg p-2.5 bg-gray-50/50">
                       {CORE_IMPORT_FIELDS.map((field) => {
                         const mappedVal = columnMappings[field.key] || '';
-                        const isMapped = !!mappedVal;
+                        const confidence = columnConfidence[field.key] || 0;
+                        const isEditing = editingFields[field.key];
+                        const isConfirmed = (confidence >= 80 || (autoMappedAll && confidence > 0)) && mappedVal && !isEditing;
+                        
+                        if (isConfirmed) {
+                          // Stripe onboarding-style auto-mapped confirmed view
+                          return (
+                            <div 
+                              key={field.key} 
+                              className="bg-white border border-emerald-100 rounded-xl p-3 flex items-center justify-between shadow-xs hover:border-emerald-200 transition-all"
+                            >
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-5 h-5 bg-emerald-50 border border-emerald-250 text-emerald-600 rounded-full flex items-center justify-center flex-shrink-0">
+                                  <CheckCircle className="w-3.5 h-3.5" />
+                                </div>
+                                <div className="text-left">
+                                  <div className="text-xs font-semibold text-gray-800 flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-semibold text-gray-500">{getShortLabel(field.key)}</span>
+                                    <span className="text-gray-400 font-medium">→</span>
+                                    <span className="font-extrabold text-emerald-700">{mappedVal}</span>
+                                    <span className="px-1.5 py-0.5 bg-emerald-50 border border-emerald-150 text-emerald-700 text-[9px] font-extrabold rounded-md leading-none">
+                                      ({confidence}%)
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                onClick={() => setEditingFields(prev => ({ ...prev, [field.key]: true }))}
+                                className="px-2.5 py-1 text-[10px] font-extrabold text-gray-400 hover:text-gray-700 bg-gray-100/50 hover:bg-gray-100 rounded-md transition-all uppercase cursor-pointer"
+                              >
+                                Edit
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        // Manual override or low confidence input view
+                        const isRequiredUnresolved = field.required && !mappedVal;
                         return (
                           <div 
                             key={field.key} 
-                            className={`p-2 rounded-lg border transition-all flex flex-col justify-between ${
-                              isMapped 
-                                ? 'bg-white border-emerald-100 shadow-sm' 
-                                : field.required 
-                                  ? 'bg-red-50/30 border-red-200/50' 
-                                  : 'bg-white/40 border-gray-200'
+                            className={`p-3 rounded-xl border transition-all flex flex-col justify-between space-y-2 bg-white ${
+                              isRequiredUnresolved 
+                                ? 'border-amber-300 bg-amber-50/20' 
+                                : 'border-gray-200 hover:border-gray-300'
                             }`}
                           >
-                            <span className="text-[9px] font-bold text-gray-400 uppercase block mb-1">
-                              {field.label} {field.required && <span className="text-red-500">*</span>}
-                            </span>
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+                                {field.label} {field.required && <span className="text-red-500">*</span>}
+                              </span>
+                              {isRequiredUnresolved ? (
+                                <span className="px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-250 text-[8px] font-extrabold rounded-md uppercase animate-pulse">
+                                  Action Required
+                                </span>
+                              ) : mappedVal ? (
+                                <div className="flex items-center gap-1.5">
+                                  {isEditing ? (
+                                    <span className="px-1.5 py-0.5 bg-gray-150 text-gray-600 border border-gray-250 text-[8px] font-extrabold rounded-md uppercase">
+                                      User Override
+                                    </span>
+                                  ) : (
+                                    <span className="px-1.5 py-0.5 bg-amber-50 text-amber-700 border border-amber-250 text-[8px] font-extrabold rounded-md uppercase">
+                                      Suggested ({confidence}%)
+                                    </span>
+                                  )}
+                                  {isEditing && (
+                                    <button 
+                                      onClick={() => {
+                                        setEditingFields(prev => ({ ...prev, [field.key]: false }));
+                                        const nextMappings = { ...columnMappings };
+                                        delete nextMappings[field.key];
+                                        setColumnMappings(nextMappings);
+                                        if (selectedFile) {
+                                          processFile(selectedFile, nextMappings);
+                                        }
+                                      }}
+                                      className="text-[8px] font-extrabold text-emerald-600 hover:text-emerald-700 uppercase cursor-pointer"
+                                    >
+                                      Reset to Auto
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Unmapped / Omitted</span>
+                              )}
+                            </div>
+                            
                             <select
-                              className="w-full bg-transparent text-xs font-bold text-gray-800 outline-none border-none py-0.5 cursor-pointer bg-white"
+                              className="w-full bg-white border border-gray-200 hover:border-gray-300 px-3 py-1.5 text-xs font-bold text-gray-700 outline-none rounded-lg cursor-pointer transition-all bg-white"
                               value={mappedVal}
                               onChange={(e) => handleMappingChange(field.key, e.target.value)}
                             >

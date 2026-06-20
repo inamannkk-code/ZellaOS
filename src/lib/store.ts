@@ -38,6 +38,7 @@ interface ZellaState {
   isLoggedIn: boolean;
   login: (userId: string, pass: string) => boolean;
   logout: () => void;
+  resetAllData: () => void;
 }
 
 export const useStore = create<ZellaState>((set) => ({
@@ -53,7 +54,7 @@ export const useStore = create<ZellaState>((set) => ({
   
   isLoggedIn: false,
   login: (userId, pass) => {
-    const isCorrect = (userId === 'abhinn' || userId === 'pareekabhinn@gmail.com') && pass === 'zella2026';
+    const isCorrect = (userId === 'inamul' || userId === 'inamannkk@gmail.com') && pass === 'zella2026';
     if (isCorrect) {
       set({ isLoggedIn: true });
     }
@@ -415,5 +416,19 @@ export const useStore = create<ZellaState>((set) => ({
       id: `p_${Date.now()}`
     };
     set((state) => ({ playbooks: [...state.playbooks, newPlaybook] }));
+  },
+  
+  resetAllData: () => {
+    set({
+      brokers: mockBrokers,
+      bankAccounts: mockBankAccounts,
+      ledger: mockLedger,
+      trades: mockTrades,
+      playbooks: mockPlaybooks,
+      goals: mockGoals,
+      netWorth: mockNetWorth,
+      aiInsights: mockAIInsights,
+      vault: mockVault
+    });
   }
 }));
