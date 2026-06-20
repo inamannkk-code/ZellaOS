@@ -13,14 +13,16 @@ import {
   Sparkles,
   Filter
 } from 'lucide-react';
-import { useStore } from '@/lib/store';
+import { useStore, getFilteredBrokers } from '@/lib/store';
 
 interface BrokersViewProps {
   openActionModal: (type: 'trade' | 'transfer' | 'bank' | 'broker' | 'goal' | 'import') => void;
 }
 
 export default function BrokersView({ openActionModal }: BrokersViewProps) {
-  const { brokers, selectedBrokerId, setSelectedBrokerId, importTrades } = useStore();
+  const store = useStore();
+  const { selectedBrokerId, setSelectedBrokerId, importTrades } = store;
+  const filteredBrokers = getFilteredBrokers(store);
   
   // Importer state
   const [dragActive, setDragActive] = useState(false);
@@ -64,7 +66,7 @@ export default function BrokersView({ openActionModal }: BrokersViewProps) {
 
   const triggerImport = () => {
     // Inject broker mapping to currently selected preview broker
-    const targetBrokerId = selectedBrokerId === 'all' ? brokers[0].id : selectedBrokerId;
+    const targetBrokerId = selectedBrokerId === 'all' ? filteredBrokers[0].id : selectedBrokerId;
     const finalTrades = previewTrades.map(t => ({
       ...t,
       brokerId: targetBrokerId
@@ -121,7 +123,7 @@ export default function BrokersView({ openActionModal }: BrokersViewProps) {
           </div>
 
           {/* Broker items */}
-          {brokers.map((broker) => {
+          {filteredBrokers.map((broker) => {
             const isSelected = selectedBrokerId === broker.id;
             return (
               <div

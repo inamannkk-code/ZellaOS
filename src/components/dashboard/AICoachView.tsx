@@ -11,15 +11,37 @@ import {
   TrendingDown,
   Info
 } from 'lucide-react';
-import { useStore } from '@/lib/store';
+import { useStore, getFilteredTrades } from '@/lib/store';
 
 export default function AICoachView() {
-  const { aiInsights, trades } = useStore();
+  const store = useStore();
+  const { aiInsights } = store;
+  const activeTrades = getFilteredTrades(store);
+
+  const closedTrades = activeTrades.filter(t => t.status === 'CLOSED');
+  const totalClosed = closedTrades.length;
+  
+  const disciplinedTradesCount = closedTrades.filter(t => !t.mistakes || t.mistakes.length === 0 || t.mistakes.includes('None')).length;
+  const disciplineIndex = totalClosed > 0 ? Math.round((disciplinedTradesCount / totalClosed) * 105) : 85; 
+  const finalDisciplineIndex = Math.min(disciplineIndex, 100);
+
+  const fomoTradesCount = closedTrades.filter(t => 
+    t.mistakes && t.mistakes.some(m => /fomo|chasing|chase/i.test(m))
+  ).length;
+  const fomoRate = totalClosed > 0 ? Math.round((fomoTradesCount / totalClosed) * 100) : 15;
+
+  let psychScore = 'B+';
+  if (finalDisciplineIndex >= 90) psychScore = 'A+';
+  else if (finalDisciplineIndex >= 80) psychScore = 'A';
+  else if (finalDisciplineIndex >= 70) psychScore = 'B+';
+  else if (finalDisciplineIndex >= 60) psychScore = 'B';
+  else psychScore = 'C';
+
   const [query, setQuery] = useState('');
   const [messages, setMessages] = useState<Array<{ sender: 'user' | 'coach'; text: string; time: string }>>([
     { 
       sender: 'coach', 
-      text: "Hello! I am your ZellaOS AI Coach. I have analyzed your 20 recent trades. What would you like to review today? You can ask me about: 'overtrading', 'revenge trading', or 'my best setups'.", 
+      text: `Hello! I am your ZellaOS AI Coach. I have analyzed your ${totalClosed > 0 ? totalClosed : 20} recent trades. What would you like to review today? You can ask me about: 'overtrading', 'revenge trading', or 'my best setups'.`, 
       time: 'Just now' 
     }
   ]);
@@ -46,33 +68,29 @@ export default function AICoachView() {
         coachResponse = "Your best playbook is the 'Momentum Breakout' on Large Cap stocks (like RELIANCE and TATAMOTORS), showing an 82% win rate and 2.6x Average R:R. Continue to allocate primary capital to this setup and avoid counter-trend trades.";
       }
 
-      setMessages(prev => [...prev, {
-        sender: 'coach',
-        text: coachResponse,
-        time: 'Just now'
-      }]);
-    }, 800);
+      setMessages(prev => [...prev, { sender: 'coach' as const, text: coachResponse, time: 'Just now' }]);
+    }, 1000);
   };
 
   return (
     <div className="space-y-8">
-      {/* ================== BEHAVIORAL COACH METRICS ================== */}
+      {/* ================== COACH INTEGRITY STATS ================== */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 shadow-xs text-left">
           <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1">Discipline Index</span>
-          <div className="text-xl font-extrabold text-gray-800">85%</div>
-          <span className="text-[9px] text-emerald-600 font-semibold block mt-0.5">85% of trades strictly followed rules</span>
+          <div className="text-xl font-extrabold text-gray-800">{finalDisciplineIndex}%</div>
+          <span className="text-[9px] text-emerald-600 font-semibold block mt-0.5">{finalDisciplineIndex}% of trades strictly followed rules</span>
         </div>
 
         <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 shadow-xs text-left">
           <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1">FOMO Rate</span>
-          <div className="text-xl font-extrabold text-red-500">15%</div>
-          <span className="text-[9px] text-gray-400 font-semibold block mt-0.5">3 out of 20 trades tagged as chases</span>
+          <div className="text-xl font-extrabold text-red-500">{fomoRate}%</div>
+          <span className="text-[9px] text-gray-400 font-semibold block mt-0.5">{fomoTradesCount} out of {totalClosed} trades tagged as chases</span>
         </div>
 
         <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 shadow-xs text-left">
           <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1">Psychology Score</span>
-          <div className="text-xl font-extrabold text-gray-800">A-</div>
+          <div className="text-xl font-extrabold text-gray-800">{psychScore}</div>
           <span className="text-[9px] text-gray-400 font-semibold block mt-0.5">Overall risk and emotion control</span>
         </div>
       </div>

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { X, Landmark, Briefcase, ArrowLeftRight, Target, PlusCircle, AlertCircle, Upload, Sparkles, CheckCircle, FileSpreadsheet } from 'lucide-react';
+import { X, Landmark, Briefcase, ArrowLeftRight, Target, PlusCircle, AlertCircle, Upload, Sparkles, CheckCircle, FileSpreadsheet, Save, Calendar, List, Eye } from 'lucide-react';
 import { useStore } from '@/lib/store';
 import * as XLSX from 'xlsx';
 
@@ -132,6 +132,9 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [autoMappedAll, setAutoMappedAll] = useState<boolean>(false);
   const [rawExecutionsCount, setRawExecutionsCount] = useState<number>(0);
+  const [detectedBrokerName, setDetectedBrokerName] = useState<string>('Custom Broker');
+  const [detectedBrokerConfidence, setDetectedBrokerConfidence] = useState<number>(80);
+  const [rawGridPreview, setRawGridPreview] = useState<any[][]>([]);
 
   // Synchronize dynamic lists on modal open
   React.useEffect(() => {
@@ -345,6 +348,9 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
     setRawExecutionsCount(0);
     setIsUploading(false);
     setAutoMappedAll(false);
+    setDetectedBrokerName('Custom Broker');
+    setDetectedBrokerConfidence(80);
+    setRawGridPreview([]);
   };
 
   const processFile = async (file: File, updatedMappings: Record<string, string> = {}) => {
@@ -371,7 +377,22 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
         setColumnConfidence(result.columnConfidence || {});
         setPreviewTrades(result.trades || []);
         setRawExecutionsCount(result.rawExecutionsCount || 0);
+        setDetectedBrokerName(result.detectedBroker || 'Custom Broker');
+        setDetectedBrokerConfidence(result.detectedBrokerConfidence || 80);
+        setRawGridPreview(result.rawGridPreview || []);
+        
         setImportStep('mapping');
+
+        // Check template auto-apply
+        if (Object.keys(updatedMappings).length === 0 && result.detectedBroker) {
+          const brokerKey = result.detectedBroker.toLowerCase().replace(/\s+/g, '_');
+          const savedTemplateStr = localStorage.getItem(`zella_template_${brokerKey}`);
+          if (savedTemplateStr) {
+            const savedTemplate = JSON.parse(savedTemplateStr);
+            processFile(file, savedTemplate);
+            return;
+          }
+        }
       } else {
         setErrorMsg(result.error || result.diagnostics || 'Failed to parse file. Please verify headers.');
         resetImporter();
@@ -1051,6 +1072,31 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
                     </div>
                   </div>
 
+                  {/* Detected Broker & Save Template */}
+                  <div className="flex justify-between items-center bg-emerald-50 border border-emerald-100 p-3 rounded-xl">
+                    <div className="text-left">
+                      <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider block">Detected Broker Format</span>
+                      <p className="text-xs font-bold text-gray-800 flex items-center gap-1.5">
+                        <Briefcase className="w-4 h-4 text-emerald-600" />
+                        <span>{detectedBrokerName}</span>
+                        <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 text-[9px] font-bold rounded">
+                          {detectedBrokerConfidence}% Match
+                        </span>
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        const brokerKey = detectedBrokerName.toLowerCase().replace(/\s+/g, '_');
+                        localStorage.setItem(`zella_template_${brokerKey}`, JSON.stringify(columnMappings));
+                        alert(`Successfully saved column mapping template for ${detectedBrokerName}!`);
+                      }}
+                      className="px-3 py-1.5 border border-emerald-600 text-emerald-700 hover:bg-emerald-50 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 shadow-sm bg-white"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>Save Template</span>
+                    </button>
+                  </div>
+
                   {/* Auto Map All Columns Button */}
                   <div className="flex justify-between items-center bg-gray-50 border border-gray-200/60 p-3 rounded-xl">
                     <div className="text-left">
@@ -1208,69 +1254,148 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
 
               {importStep === 'preview' && (
                 <div className="space-y-4">
-                  <div className="flex justify-between items-center border-b border-gray-100 pb-2">
-                    <div>
-                      <h4 className="font-bold text-xs text-gray-700 uppercase">Trades Preview</h4>
-                      <p className="text-[10px] text-gray-400">
-                        Pairing result: **{previewTrades.length} trades** parsed. Total expected PnL: {' '}
-                        <span className={`font-bold ${
-                          previewTrades.reduce((sum, t) => sum + (t.pnl || 0), 0) >= 0 ? 'text-emerald-600' : 'text-red-600'
-                        }`}>
-                          ₹{previewTrades.reduce((sum, t) => sum + (t.pnl || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  {/* Premium Header/Metrics Section */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="bg-gray-50 border border-gray-200/60 p-3 rounded-xl text-left">
+                      <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider block">Detected Broker Profile</span>
+                      <p className="text-xs font-black text-gray-800 mt-1 flex items-center gap-1">
+                        {detectedBrokerName}
+                        <span className="px-1 py-0.5 bg-emerald-50 border border-emerald-250 text-emerald-700 text-[8px] font-extrabold rounded">
+                          {detectedBrokerConfidence}%
+                        </span>
+                      </p>
+                    </div>
+                    <div className="bg-gray-50 border border-gray-200/60 p-3 rounded-xl text-left">
+                      <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider block">Import Date Range</span>
+                      <p className="text-xs font-black text-gray-800 mt-1 flex items-center gap-1 truncate">
+                        <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>
+                          {(() => {
+                            if (previewTrades.length === 0) return 'N/A';
+                            const dates = previewTrades.map(t => new Date(t.date).getTime());
+                            const minDate = new Date(Math.min(...dates));
+                            const maxDate = new Date(Math.max(...dates));
+                            return `${minDate.toLocaleDateString('en-IN', {month: '2-digit', day: '2-digit', year: '2-digit'})} - ${maxDate.toLocaleDateString('en-IN', {month: '2-digit', day: '2-digit', year: '2-digit'})}`;
+                          })()}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="bg-gray-50 border border-gray-200/60 p-3 rounded-xl text-left">
+                      <span className="text-[9px] font-bold text-gray-400 uppercase tracking-wider block">Parsed Trade Count & PnL</span>
+                      <p className="text-xs font-black text-gray-800 mt-1 flex items-center justify-between">
+                        <span>{previewTrades.length} Trades</span>
+                        <span className={previewTrades.reduce((sum, t) => sum + (t.pnl || 0), 0) >= 0 ? 'text-emerald-600 font-extrabold' : 'text-red-600 font-extrabold'}>
+                          ₹{previewTrades.reduce((sum, t) => sum + (t.pnl || 0), 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
                         </span>
                       </p>
                     </div>
                   </div>
 
-                  <div className="overflow-y-auto max-h-[220px] border border-gray-200 rounded-lg shadow-sm bg-white">
-                    <table className="w-full text-left text-[11px] text-gray-600 font-medium border-collapse">
-                      <thead className="bg-gray-50 sticky top-0 border-b border-gray-200 text-[9px] text-gray-400 font-bold uppercase">
-                        <tr>
-                          <th className="p-2.5">Date</th>
-                          <th className="p-2.5">Symbol</th>
-                          <th className="p-2.5">Type</th>
-                          <th className="p-2.5">Qty</th>
-                          <th className="p-2.5">Entry</th>
-                          <th className="p-2.5">Exit</th>
-                          <th className="p-2.5 text-right">PnL (₹)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100 bg-white">
-                        {previewTrades.slice(0, 100).map((t, idx) => (
-                          <tr key={idx} className="hover:bg-gray-50/50 transition-all">
-                            <td className="p-2.5 font-mono text-[10px] text-gray-500">
-                              {new Date(t.date).toLocaleDateString('en-IN', {month: '2-digit', day: '2-digit', year: '2-digit'})}
-                            </td>
-                            <td className="p-2.5 font-bold text-gray-800">{t.symbol}</td>
-                            <td className="p-2.5">
-                              <span className={`px-1.5 py-0.5 text-[9px] rounded font-bold ${
-                                t.status === 'OPEN' 
-                                  ? 'bg-amber-50 text-amber-700 border border-amber-100' 
-                                  : t.side === 'BUY' 
-                                    ? 'bg-emerald-50 text-emerald-700' 
-                                    : 'bg-red-50 text-red-700'
-                              }`}>
-                                {t.status === 'OPEN' ? 'OPEN' : t.side === 'BUY' ? 'LONG' : 'SHORT'}
-                              </span>
-                            </td>
-                            <td className="p-2.5 font-mono">{t.quantity}</td>
-                            <td className="p-2.5 font-mono text-gray-700">₹{t.entryPrice?.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td className="p-2.5 font-mono text-gray-700">{t.exitPrice > 0 ? `₹${t.exitPrice?.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '-'}</td>
-                            <td className={`p-2.5 text-right font-mono font-bold ${
-                              t.status === 'OPEN' ? 'text-gray-400' : t.pnl > 0 ? 'text-emerald-600' : t.pnl < 0 ? 'text-red-600' : 'text-gray-500'
-                            }`}>
-                              {t.status === 'OPEN' ? '-' : `₹${t.pnl?.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-                            </td>
+                  {/* Schema Mappings Grid */}
+                  <div className="space-y-1.5 text-left">
+                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1">
+                      <List className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Schema Columns Mapped</span>
+                    </span>
+                    <div className="flex flex-wrap gap-1.5 p-2 border border-gray-100 rounded-lg bg-gray-50/50 max-h-[80px] overflow-y-auto">
+                      {Object.entries(columnMappings).map(([fieldKey, colName]) => (
+                        <span key={fieldKey} className="px-2 py-0.5 bg-white border border-gray-200/80 rounded-md text-[9px] font-bold text-gray-600 flex items-center gap-1 shadow-2xs">
+                          <span className="text-gray-400 uppercase font-bold">{getShortLabel(fieldKey)}</span>
+                          <span className="text-gray-300 font-light">→</span>
+                          <span className="text-emerald-700 font-extrabold">{colName}</span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Raw Statement Preview (First 20 Rows) */}
+                  {rawGridPreview && rawGridPreview.length > 0 && (
+                    <div className="space-y-1.5 text-left">
+                      <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1">
+                        <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Raw Sheet Data (First 20 Rows)</span>
+                      </span>
+                      <div className="overflow-x-auto border border-gray-200 rounded-xl bg-white max-h-[160px] scrollbar-thin">
+                        <table className="w-full text-left text-[9px] font-mono text-gray-500 border-collapse">
+                          <thead>
+                            <tr className="bg-gray-50 sticky top-0 border-b border-gray-200 text-gray-600 font-bold uppercase">
+                              {rawGridPreview[0].map((cell: any, idx: number) => (
+                                <th key={idx} className="p-2 border-r border-gray-100 last:border-0 whitespace-nowrap">
+                                  {String(cell || `Col ${idx + 1}`)}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-150 bg-white">
+                            {rawGridPreview.slice(1, 21).map((row: any[], rowIdx: number) => (
+                              <tr key={rowIdx} className="hover:bg-gray-50/50">
+                                {row.map((cell: any, cellIdx: number) => (
+                                  <td key={cellIdx} className="p-2 border-r border-gray-100 last:border-0 whitespace-nowrap">
+                                    {String(cell ?? '')}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Parsed Trades Table */}
+                  <div className="space-y-1.5 text-left">
+                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Matched Pairs Preview</span>
+                    <div className="overflow-y-auto max-h-[180px] border border-gray-200 rounded-xl shadow-sm bg-white">
+                      <table className="w-full text-left text-[10px] text-gray-600 font-medium border-collapse">
+                        <thead className="bg-gray-50 sticky top-0 border-b border-gray-200 text-[9px] text-gray-400 font-bold uppercase">
+                          <tr>
+                            <th className="p-2.5">Date</th>
+                            <th className="p-2.5">Symbol</th>
+                            <th className="p-2.5">Type</th>
+                            <th className="p-2.5">Qty</th>
+                            <th className="p-2.5">Entry</th>
+                            <th className="p-2.5">Exit</th>
+                            <th className="p-2.5 text-right">PnL (₹)</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 bg-white">
+                          {previewTrades.slice(0, 100).map((t, idx) => (
+                            <tr key={idx} className="hover:bg-gray-50/50 transition-all">
+                              <td className="p-2.5 font-mono text-[9px] text-gray-500">
+                                {new Date(t.date).toLocaleDateString('en-IN', {month: '2-digit', day: '2-digit', year: '2-digit'})}
+                              </td>
+                              <td className="p-2.5 font-bold text-gray-800">{t.symbol}</td>
+                              <td className="p-2.5">
+                                <span className={`px-1.5 py-0.5 text-[8px] rounded font-bold ${
+                                  t.status === 'OPEN' 
+                                    ? 'bg-amber-50 text-amber-700 border border-amber-100' 
+                                    : t.side === 'BUY' 
+                                      ? 'bg-emerald-50 text-emerald-700' 
+                                      : 'bg-red-50 text-red-700'
+                                }`}>
+                                  {t.status === 'OPEN' ? 'OPEN' : t.side === 'BUY' ? 'LONG' : 'SHORT'}
+                                </span>
+                              </td>
+                              <td className="p-2.5 font-mono">{t.quantity}</td>
+                              <td className="p-2.5 font-mono text-gray-700">₹{t.entryPrice?.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</td>
+                              <td className="p-2.5 font-mono text-gray-700">{t.exitPrice > 0 ? `₹${t.exitPrice?.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}` : '-'}</td>
+                              <td className={`p-2.5 text-right font-mono font-bold ${
+                                t.status === 'OPEN' ? 'text-gray-400' : t.pnl > 0 ? 'text-emerald-600' : t.pnl < 0 ? 'text-red-600' : 'text-gray-500'
+                              }`}>
+                                {t.status === 'OPEN' ? '-' : `₹${t.pnl?.toLocaleString('en-IN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   </div>
 
                   {previewTrades.length > 100 && (
                     <p className="text-[10px] text-gray-400 text-center italic">Showing first 100 of {previewTrades.length} trades...</p>
                   )}
 
+                  {/* Actions */}
                   <div className="flex justify-between items-center pt-3 border-t border-gray-100">
                     <button 
                       onClick={() => setImportStep('mapping')} 

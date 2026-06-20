@@ -369,6 +369,75 @@ function parseFlexibleDate(dateStr: string): string {
   return new Date().toISOString();
 }
 
+function detectBrokerFromGrid(grid: any[][], headers: string[]): { name: string; confidence: number } {
+  // Flatten first 100 rows into a string to search for signature keywords
+  const cellStrings: string[] = [];
+  const rowsToScan = Math.min(grid.length, 100);
+  for (let r = 0; r < rowsToScan; r++) {
+    const row = grid[r];
+    if (!row) continue;
+    row.forEach(cell => {
+      if (cell !== null && cell !== undefined) {
+        cellStrings.push(String(cell).toLowerCase());
+      }
+    });
+  }
+
+  const fullText = cellStrings.join(' ');
+
+  // Define keyword-based brokers
+  const brokerSignatures = [
+    { name: 'Zerodha', keywords: ['zerodha', 'kite', 'console.zerodha', 'co-owner', 'isin'] },
+    { name: 'Dhan', keywords: ['dhan', 'dhan.co', 'transaction_id', 'transaction id'] },
+    { name: 'Groww', keywords: ['groww', 'groww balance', 'tax'] },
+    { name: 'Upstox', keywords: ['upstox', 'rksv', 'upstox securities'] },
+    { name: 'Angel One', keywords: ['angel one', 'angelone', 'angel broking'] },
+    { name: '5Paisa', keywords: ['5paisa', '5 paisa'] },
+    { name: 'ICICI Direct', keywords: ['icici direct', 'icicidirect', 'icici securities'] },
+    { name: 'Kotak Securities', keywords: ['kotak securities', 'kotak cherry'] },
+    { name: 'Sharekhan', keywords: ['sharekhan'] },
+    { name: 'Motilal Oswal', keywords: ['motilal oswal', 'mosl'] },
+    { name: 'Fyers', keywords: ['fyers'] },
+    { name: 'Interactive Brokers', keywords: ['interactive brokers', 'ibkr', 'asset class', 'underlying', 'client account description'] },
+    { name: 'Binance', keywords: ['binance', 'usdt', 'bnb'] },
+    { name: 'TradeZella', keywords: ['tradezella', 'zella'] },
+    { name: 'TraderSync', keywords: ['tradersync'] },
+    { name: 'Edgewonk', keywords: ['edgewonk'] }
+  ];
+
+  // 1. Search for keyword signatures
+  for (const sig of brokerSignatures) {
+    for (const keyword of sig.keywords) {
+      if (fullText.includes(keyword)) {
+        return { name: sig.name, confidence: 95 };
+      }
+    }
+  }
+
+  // 2. Fallback to header matching analysis
+  const headerText = headers.map(h => h.toLowerCase()).join(' ');
+  if (headerText.includes('isin')) {
+    return { name: 'Zerodha', confidence: 85 };
+  }
+  if (headerText.includes('transaction_id') || headerText.includes('transaction id')) {
+    return { name: 'Dhan', confidence: 85 };
+  }
+  if (headerText.includes('asset class') || headerText.includes('realized p/l')) {
+    return { name: 'Interactive Brokers', confidence: 90 };
+  }
+  if (headerText.includes('playbook') || headerText.includes('tradezella')) {
+    return { name: 'TradeZella', confidence: 85 };
+  }
+  if (headerText.includes('tradersync')) {
+    return { name: 'TraderSync', confidence: 85 };
+  }
+  if (headerText.includes('edgewonk')) {
+    return { name: 'Edgewonk', confidence: 85 };
+  }
+
+  return { name: 'Custom Broker', confidence: 80 };
+}
+
 // POST handler
 export async function POST(request: NextRequest) {
   try {
@@ -411,6 +480,8 @@ export async function POST(request: NextRequest) {
         error: 'Missing trade columns.' 
       }, { status: 200 });
     }
+
+    const detectedBroker = detectBrokerFromGrid(rawGrid, headerResult.headers);
 
     // 2. Perform AI Column Mapping
     const mappingResult = mapColumns(headerResult.headers, customMappings);
@@ -760,6 +831,7 @@ export async function POST(request: NextRequest) {
     const allDiagnose = [
       ...headerResult.diagnostics,
       ...mappingResult.diagnostics,
+      `Detected Broker: ${detectedBroker.name} (${detectedBroker.confidence}% confidence)`,
       `Successfully matched and created ${finalTrades.length} trades.`
     ];
 
@@ -773,7 +845,10 @@ export async function POST(request: NextRequest) {
       detectedColumns: headerResult.headers,
       mappedColumns: Object.keys(mappings).map(k => mappings[k]),
       trades: finalTrades,
-      rawExecutionsCount: dataRecords.length
+      rawExecutionsCount: dataRecords.length,
+      detectedBroker: detectedBroker.name,
+      detectedBrokerConfidence: detectedBroker.confidence,
+      rawGridPreview: rawGrid.slice(0, 20)
     });
   } catch (err: any) {
     console.error(err);

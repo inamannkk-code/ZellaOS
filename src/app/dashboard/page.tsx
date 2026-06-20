@@ -20,7 +20,7 @@ import AICoachView from '@/components/dashboard/AICoachView';
 import SettingsView from '@/components/dashboard/SettingsView';
 
 export default function WorkspacePage() {
-  const { isLoggedIn } = useStore();
+  const { isLoggedIn, isHydrated, hydrateStore } = useStore();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState('dashboard');
   const [activeModal, setActiveModal] = useState<'trade' | 'transfer' | 'bank' | 'broker' | 'goal' | 'import' | null>(null);
@@ -28,8 +28,10 @@ export default function WorkspacePage() {
   useEffect(() => {
     if (!isLoggedIn) {
       router.push('/');
+    } else if (!isHydrated) {
+      hydrateStore();
     }
-  }, [isLoggedIn, router]);
+  }, [isLoggedIn, isHydrated, hydrateStore, router]);
 
   const openActionModal = (type: 'trade' | 'transfer' | 'bank' | 'broker' | 'goal' | 'import') => {
     setActiveModal(type);

@@ -11,30 +11,36 @@ import {
   Layers,
   ArrowRight
 } from 'lucide-react';
-import { useStore } from '@/lib/store';
+import { useStore, getFilteredBrokers, getFilteredLedger } from '@/lib/store';
 
 interface TreasuryViewProps {
   openActionModal: (type: 'trade' | 'transfer' | 'bank' | 'broker' | 'goal') => void;
 }
 
 export default function TreasuryView({ openActionModal }: TreasuryViewProps) {
-  const { bankAccounts, brokers, ledger, netWorth, selectedBrokerId, adjustBankAccountBalance } = useStore();
+  const store = useStore();
+  const { bankAccounts, netWorth, selectedBrokerId, adjustBankAccountBalance } = store;
+  const filteredBrokers = getFilteredBrokers(store);
+  const filteredLedger = getFilteredLedger(store);
+
   const [adjustingAccountId, setAdjustingAccountId] = useState<string | null>(null);
   const [newBalanceVal, setNewBalanceVal] = useState<string>('');
   const [adjustNotes, setAdjustNotes] = useState<string>('');
 
   // 1. Calculations
   const unallocatedCapital = bankAccounts.reduce((sum, ba) => sum + ba.currentBalance, 0);
-  const allocatedCapital = brokers.reduce((sum, b) => sum + b.currentCapital, 0);
+  const allocatedCapital = filteredBrokers
+    .filter(b => selectedBrokerId === 'all' || b.id === selectedBrokerId)
+    .reduce((sum, b) => sum + b.currentCapital, 0);
   const totalCapital = unallocatedCapital + allocatedCapital;
 
   // Monthly inflows (External deposits)
-  const monthlyInflows = ledger
+  const monthlyInflows = filteredLedger
     .filter(l => l.fromAccountName === 'External Deposit')
     .reduce((sum, l) => sum + l.amount, 0);
 
   // Monthly outflows (External withdrawals)
-  const monthlyOutflows = ledger
+  const monthlyOutflows = filteredLedger
     .filter(l => l.toAccountName === 'External Withdrawal')
     .reduce((sum, l) => sum + l.amount, 0);
 
@@ -135,7 +141,7 @@ export default function TreasuryView({ openActionModal }: TreasuryViewProps) {
           {/* Destination node column */}
           <div className="flex flex-col gap-3 w-full md:w-52">
             <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Broker demats</span>
-            {brokers.map((b) => {
+            {filteredBrokers.map((b) => {
               const isSelected = selectedBrokerId === b.id;
               return (
                 <div 
@@ -389,7 +395,7 @@ export default function TreasuryView({ openActionModal }: TreasuryViewProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-medium">
-              {ledger.map((l) => (
+              {filteredLedger.map((l) => (
                 <tr key={l.id} className="hover:bg-gray-100/50 transition-colors">
                   <td className="py-2.5">{l.date}</td>
                   <td className="text-gray-800">{l.fromAccountName}</td>

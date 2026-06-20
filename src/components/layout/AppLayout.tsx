@@ -36,7 +36,15 @@ interface AppLayoutProps {
 }
 
 export default function AppLayout({ children, activeTab, onTabChange, openActionModal }: AppLayoutProps) {
-  const { setCommandCenterOpen, logout, brokers, selectedBrokerId, setSelectedBrokerId } = useStore();
+  const { 
+    setCommandCenterOpen, 
+    logout, 
+    brokers, 
+    selectedBrokerId, 
+    setSelectedBrokerId,
+    dateRangeMode,
+    setDateRangeFilter
+  } = useStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -176,6 +184,37 @@ export default function AppLayout({ children, activeTab, onTabChange, openAction
                 {brokers.map((b) => (
                   <option key={b.id} value={b.id}>{b.name} Account</option>
                 ))}
+              </select>
+            </div>
+
+            {/* Global Date Range Selector */}
+            <div className="flex items-center gap-1.5">
+              <select
+                value={dateRangeMode}
+                onChange={(e) => {
+                  const mode = e.target.value;
+                  if (mode === 'custom') {
+                    const start = prompt('Enter start date (YYYY-MM-DD):', '2026-06-01');
+                    const end = prompt('Enter end date (YYYY-MM-DD):', '2026-06-20');
+                    if (start && end) {
+                      setDateRangeFilter('custom', start, end);
+                    }
+                  } else {
+                    setDateRangeFilter(mode, null, null);
+                  }
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-gray-200 bg-gray-50 hover:bg-gray-100 text-xs font-bold text-gray-700 outline-none cursor-pointer focus:border-emerald-500 transition-all"
+              >
+                <option value="all">All Time</option>
+                <option value="today">Today</option>
+                <option value="yesterday">Yesterday</option>
+                <option value="week">This Week</option>
+                <option value="last_week">Last Week</option>
+                <option value="month">This Month</option>
+                <option value="last_month">Last Month</option>
+                <option value="quarter">This Quarter</option>
+                <option value="year">This Year</option>
+                <option value="custom">Custom Range...</option>
               </select>
             </div>
 

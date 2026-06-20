@@ -15,13 +15,15 @@ import {
   Calendar
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
-import { useStore } from '@/lib/store';
+import { useStore, getFilteredTrades, getFilteredBrokers } from '@/lib/store';
 
 export default function DashboardView() {
-  const { trades, brokers, bankAccounts, goals, aiInsights, selectedBrokerId } = useStore();
+  const store = useStore();
+  const { bankAccounts, goals, aiInsights, selectedBrokerId } = store;
 
   // Filter trades based on selected broker
-  const activeTrades = trades.filter(t => selectedBrokerId === 'all' || t.brokerId === selectedBrokerId);
+  const activeTrades = getFilteredTrades(store);
+  const filteredBrokers = getFilteredBrokers(store);
 
   // 1. Calculate Metrics
   const closedTrades = activeTrades.filter(t => t.status === 'CLOSED');
@@ -52,7 +54,7 @@ export default function DashboardView() {
   const expectancy = (winRateFrac * avgWinner) - (lossRateFrac * avgLoser);
 
   // Active Capital across selected brokers
-  const activeCapital = brokers
+  const activeCapital = filteredBrokers
     .filter(b => selectedBrokerId === 'all' || b.id === selectedBrokerId)
     .reduce((sum, b) => sum + b.currentCapital, 0);
 

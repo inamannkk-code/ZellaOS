@@ -17,11 +17,12 @@ import {
   Check
 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { useStore } from '@/lib/store';
+import { useStore, getFilteredTrades } from '@/lib/store';
 import { Trade } from '@/lib/types';
 
 export default function JournalView() {
-  const { trades, brokers, updateTrade, selectedBrokerId, setSelectedBrokerId } = useStore();
+  const store = useStore();
+  const { brokers, updateTrade, selectedBrokerId, setSelectedBrokerId } = store;
 
   // Filter states
   const [symbolSearch, setSymbolSearch] = useState('');
@@ -36,19 +37,19 @@ export default function JournalView() {
   const [lessonsEdit, setLessonsEdit] = useState('');
 
   // 1. Filter trades
-  const filteredTrades = trades.filter((t) => {
+  const activeTrades = getFilteredTrades(store);
+  const filteredTrades = activeTrades.filter((t) => {
     const matchSymbol = t.symbol.toLowerCase().includes(symbolSearch.toLowerCase());
-    const matchBroker = selectedBrokerId === 'all' || t.brokerId === selectedBrokerId;
     const matchSetup = setupFilter === 'all' || t.setup === setupFilter;
     const matchOutcome = 
       outcomeFilter === 'all' || 
       (outcomeFilter === 'profit' && t.pnl > 0) || 
       (outcomeFilter === 'loss' && t.pnl < 0);
-    return matchSymbol && matchBroker && matchSetup && matchOutcome;
+    return matchSymbol && matchSetup && matchOutcome;
   });
 
   // Extract unique setups for filter dropdown
-  const uniqueSetups = Array.from(new Set(trades.map(t => t.setup)));
+  const uniqueSetups = Array.from(new Set(store.trades.map(t => t.setup)));
 
   // Open trade details modal
   const handleOpenDetails = (trade: Trade) => {

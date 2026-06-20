@@ -13,12 +13,12 @@ import {
   Award
 } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from 'recharts';
-import { useStore } from '@/lib/store';
+import { useStore, getFilteredTrades } from '@/lib/store';
 
 export default function AnalyticsView() {
-  const { trades, selectedBrokerId } = useStore();
+  const store = useStore();
 
-  const activeTrades = trades.filter(t => selectedBrokerId === 'all' || t.brokerId === selectedBrokerId);
+  const activeTrades = getFilteredTrades(store);
   const closedTrades = activeTrades.filter(t => t.status === 'CLOSED');
 
   // If no trades
