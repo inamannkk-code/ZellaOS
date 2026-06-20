@@ -15,9 +15,9 @@ const SCHEMA_FIELDS = {
   quantity: {
     label: 'Quantity',
     aliases: [
-      'qty', 'quantity', 'trade quantity', 'executed quantity', 'filled quantity', 'net quantity',
+      'qty', 'qty.', 'quantity', 'trade quantity', 'executed quantity', 'filled quantity', 'net quantity',
       'shares', 'units', 'lots', 'lot size', 'volume', 'volume traded', 'buy quantity',
-      'sell quantity', 'traded quantity', 'QTY', 'qty', 'QUANTITY'
+      'sell quantity', 'traded quantity', 'QTY', 'qty', 'QUANTITY', 'qty. for quantity'
     ]
   },
   price: {
@@ -138,8 +138,8 @@ function stringSimilarity(s1: string, s2: string): number {
     }
   }
 
-  // Substring matching
-  if (str1.includes(str2) || str2.includes(str1)) {
+  // Substring matching (only if both are non-empty to prevent empty headers matching)
+  if (str1.length > 0 && str2.length > 0 && (str1.includes(str2) || str2.includes(str1))) {
     return 0.85;
   }
 
