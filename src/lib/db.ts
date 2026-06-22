@@ -119,6 +119,141 @@ async function ensurePostgresSchema(client: any): Promise<void> {
       total_trades INT DEFAULT 0,
       profit_factor NUMERIC DEFAULT 0
     );`,
+    // 10.1 daily_analytics
+    `CREATE TABLE IF NOT EXISTS daily_analytics (
+      id VARCHAR(50) PRIMARY KEY,
+      period_type VARCHAR(20) NOT NULL,
+      date VARCHAR(50) NOT NULL,
+      trade_count INT DEFAULT 0,
+      winning_trades INT DEFAULT 0,
+      losing_trades INT DEFAULT 0,
+      net_pnl NUMERIC DEFAULT 0,
+      gross_profit NUMERIC DEFAULT 0,
+      gross_loss NUMERIC DEFAULT 0,
+      win_rate NUMERIC DEFAULT 0,
+      profit_factor NUMERIC DEFAULT 0,
+      average_rr NUMERIC DEFAULT 0,
+      largest_winner NUMERIC DEFAULT 0,
+      largest_loser NUMERIC DEFAULT 0,
+      capital_used NUMERIC DEFAULT 0,
+      return_percentage NUMERIC DEFAULT 0,
+      best_strategy VARCHAR(100),
+      worst_strategy VARCHAR(100),
+      best_symbol VARCHAR(50),
+      worst_symbol VARCHAR(50),
+      day_review_score INT DEFAULT 0,
+      score_breakdown JSONB,
+      ai_review JSONB,
+      treasury JSONB
+    );`,
+    // 10.2 weekly_analytics
+    `CREATE TABLE IF NOT EXISTS weekly_analytics (
+      id VARCHAR(50) PRIMARY KEY,
+      period_type VARCHAR(20) NOT NULL,
+      date VARCHAR(50) NOT NULL,
+      trade_count INT DEFAULT 0,
+      winning_trades INT DEFAULT 0,
+      losing_trades INT DEFAULT 0,
+      net_pnl NUMERIC DEFAULT 0,
+      gross_profit NUMERIC DEFAULT 0,
+      gross_loss NUMERIC DEFAULT 0,
+      win_rate NUMERIC DEFAULT 0,
+      profit_factor NUMERIC DEFAULT 0,
+      average_rr NUMERIC DEFAULT 0,
+      largest_winner NUMERIC DEFAULT 0,
+      largest_loser NUMERIC DEFAULT 0,
+      capital_used NUMERIC DEFAULT 0,
+      return_percentage NUMERIC DEFAULT 0,
+      best_strategy VARCHAR(100),
+      worst_strategy VARCHAR(100),
+      best_symbol VARCHAR(50),
+      worst_symbol VARCHAR(50),
+      day_review_score INT DEFAULT 0,
+      score_breakdown JSONB,
+      ai_review JSONB,
+      treasury JSONB
+    );`,
+    // 10.3 monthly_analytics
+    `CREATE TABLE IF NOT EXISTS monthly_analytics (
+      id VARCHAR(50) PRIMARY KEY,
+      period_type VARCHAR(20) NOT NULL,
+      date VARCHAR(50) NOT NULL,
+      trade_count INT DEFAULT 0,
+      winning_trades INT DEFAULT 0,
+      losing_trades INT DEFAULT 0,
+      net_pnl NUMERIC DEFAULT 0,
+      gross_profit NUMERIC DEFAULT 0,
+      gross_loss NUMERIC DEFAULT 0,
+      win_rate NUMERIC DEFAULT 0,
+      profit_factor NUMERIC DEFAULT 0,
+      average_rr NUMERIC DEFAULT 0,
+      largest_winner NUMERIC DEFAULT 0,
+      largest_loser NUMERIC DEFAULT 0,
+      capital_used NUMERIC DEFAULT 0,
+      return_percentage NUMERIC DEFAULT 0,
+      best_strategy VARCHAR(100),
+      worst_strategy VARCHAR(100),
+      best_symbol VARCHAR(50),
+      worst_symbol VARCHAR(50),
+      day_review_score INT DEFAULT 0,
+      score_breakdown JSONB,
+      ai_review JSONB,
+      treasury JSONB
+    );`,
+    // 10.4 quarterly_analytics
+    `CREATE TABLE IF NOT EXISTS quarterly_analytics (
+      id VARCHAR(50) PRIMARY KEY,
+      period_type VARCHAR(20) NOT NULL,
+      date VARCHAR(50) NOT NULL,
+      trade_count INT DEFAULT 0,
+      winning_trades INT DEFAULT 0,
+      losing_trades INT DEFAULT 0,
+      net_pnl NUMERIC DEFAULT 0,
+      gross_profit NUMERIC DEFAULT 0,
+      gross_loss NUMERIC DEFAULT 0,
+      win_rate NUMERIC DEFAULT 0,
+      profit_factor NUMERIC DEFAULT 0,
+      average_rr NUMERIC DEFAULT 0,
+      largest_winner NUMERIC DEFAULT 0,
+      largest_loser NUMERIC DEFAULT 0,
+      capital_used NUMERIC DEFAULT 0,
+      return_percentage NUMERIC DEFAULT 0,
+      best_strategy VARCHAR(100),
+      worst_strategy VARCHAR(100),
+      best_symbol VARCHAR(50),
+      worst_symbol VARCHAR(50),
+      day_review_score INT DEFAULT 0,
+      score_breakdown JSONB,
+      ai_review JSONB,
+      treasury JSONB
+    );`,
+    // 10.5 yearly_analytics
+    `CREATE TABLE IF NOT EXISTS yearly_analytics (
+      id VARCHAR(50) PRIMARY KEY,
+      period_type VARCHAR(20) NOT NULL,
+      date VARCHAR(50) NOT NULL,
+      trade_count INT DEFAULT 0,
+      winning_trades INT DEFAULT 0,
+      losing_trades INT DEFAULT 0,
+      net_pnl NUMERIC DEFAULT 0,
+      gross_profit NUMERIC DEFAULT 0,
+      gross_loss NUMERIC DEFAULT 0,
+      win_rate NUMERIC DEFAULT 0,
+      profit_factor NUMERIC DEFAULT 0,
+      average_rr NUMERIC DEFAULT 0,
+      largest_winner NUMERIC DEFAULT 0,
+      largest_loser NUMERIC DEFAULT 0,
+      capital_used NUMERIC DEFAULT 0,
+      return_percentage NUMERIC DEFAULT 0,
+      best_strategy VARCHAR(100),
+      worst_strategy VARCHAR(100),
+      best_symbol VARCHAR(50),
+      worst_symbol VARCHAR(50),
+      day_review_score INT DEFAULT 0,
+      score_breakdown JSONB,
+      ai_review JSONB,
+      treasury JSONB
+    );`,
     // 11. goals
     `CREATE TABLE IF NOT EXISTS goals (
       id VARCHAR(50) PRIMARY KEY,
@@ -149,7 +284,7 @@ async function ensurePostgresSchema(client: any): Promise<void> {
 
 export async function getStoreData(): Promise<any | null> {
   if (pool) {
-    let client;
+    let client: any;
     try {
       client = await pool.connect();
       await ensurePostgresSchema(client);
@@ -188,6 +323,13 @@ export async function getStoreData(): Promise<any | null> {
 
       // Fetch uploaded files (vault)
       const vaultRes = await client.query('SELECT * FROM uploaded_files');
+
+      // Fetch analytics snapshots
+      const dailyRes = await client.query('SELECT * FROM daily_analytics');
+      const weeklyRes = await client.query('SELECT * FROM weekly_analytics');
+      const monthlyRes = await client.query('SELECT * FROM monthly_analytics');
+      const quarterlyRes = await client.query('SELECT * FROM quarterly_analytics');
+      const yearlyRes = await client.query('SELECT * FROM yearly_analytics');
 
       // If database has records, reconstruct the Zustand state structure
       if (brokersRes.rows.length > 0 || banksRes.rows.length > 0 || tradesRes.rows.length > 0) {
@@ -284,6 +426,39 @@ export async function getStoreData(): Promise<any | null> {
           url: v.url
         }));
 
+        const parseSnapshot = (row: any) => ({
+          id: row.id,
+          periodType: row.period_type,
+          date: row.date,
+          tradeCount: parseInt(row.trade_count || 0),
+          winningTrades: parseInt(row.winning_trades || 0),
+          losingTrades: parseInt(row.losing_trades || 0),
+          netPnL: parseFloat(row.net_pnl || 0),
+          grossProfit: parseFloat(row.gross_profit || 0),
+          grossLoss: parseFloat(row.gross_loss || 0),
+          winRate: parseFloat(row.win_rate || 0),
+          profitFactor: parseFloat(row.profit_factor || 0),
+          averageRR: parseFloat(row.average_rr || 0),
+          largestWinner: parseFloat(row.largest_winner || 0),
+          largestLoser: parseFloat(row.largest_loser || 0),
+          capitalUsed: parseFloat(row.capital_used || 0),
+          returnPercentage: parseFloat(row.return_percentage || 0),
+          bestStrategy: row.best_strategy || '',
+          worstStrategy: row.worst_strategy || '',
+          bestSymbol: row.best_symbol || '',
+          worstSymbol: row.worst_symbol || '',
+          dayReviewScore: parseInt(row.day_review_score || 0),
+          scoreBreakdown: typeof row.score_breakdown === 'string' ? JSON.parse(row.score_breakdown) : row.score_breakdown || {},
+          aiReview: typeof row.ai_review === 'string' ? JSON.parse(row.ai_review) : row.ai_review || {},
+          treasury: typeof row.treasury === 'string' ? JSON.parse(row.treasury) : row.treasury || {}
+        });
+
+        const dailyAnalytics = dailyRes.rows.map(parseSnapshot);
+        const weeklyAnalytics = weeklyRes.rows.map(parseSnapshot);
+        const monthlyAnalytics = monthlyRes.rows.map(parseSnapshot);
+        const quarterlyAnalytics = quarterlyRes.rows.map(parseSnapshot);
+        const yearlyAnalytics = yearlyRes.rows.map(parseSnapshot);
+
         return {
           brokers,
           bankAccounts,
@@ -291,7 +466,12 @@ export async function getStoreData(): Promise<any | null> {
           trades,
           goals,
           importBatches,
-          vault
+          vault,
+          dailyAnalytics,
+          weeklyAnalytics,
+          monthlyAnalytics,
+          quarterlyAnalytics,
+          yearlyAnalytics
         };
       }
     } catch (err) {
@@ -316,7 +496,7 @@ export async function getStoreData(): Promise<any | null> {
 
 export async function saveStoreData(data: any): Promise<boolean> {
   if (pool) {
-    let client;
+    let client: any;
     try {
       client = await pool.connect();
       await ensurePostgresSchema(client);
@@ -335,6 +515,11 @@ export async function saveStoreData(data: any): Promise<boolean> {
       await client.query('DELETE FROM goals');
       await client.query('DELETE FROM trade_import_batches');
       await client.query('DELETE FROM uploaded_files');
+      await client.query('DELETE FROM daily_analytics');
+      await client.query('DELETE FROM weekly_analytics');
+      await client.query('DELETE FROM monthly_analytics');
+      await client.query('DELETE FROM quarterly_analytics');
+      await client.query('DELETE FROM yearly_analytics');
 
       // Insert broker profiles
       if (data.brokers && Array.isArray(data.brokers)) {
@@ -458,6 +643,31 @@ export async function saveStoreData(data: any): Promise<boolean> {
          VALUES ($1, $2, $3, $4, $5, $6)`,
         [`snap_${Date.now()}`, new Date().toISOString().split('T')[0], totalPnL, winRate, closedTrades.length, profitFactor]
       );
+
+      const insertSnapshot = async (table: string, list: any[]) => {
+        if (!list || !Array.isArray(list)) return;
+        for (const item of list) {
+          await client.query(
+            `INSERT INTO ${table} (
+              id, period_type, date, trade_count, winning_trades, losing_trades, net_pnl, gross_profit, gross_loss,
+              win_rate, profit_factor, average_rr, largest_winner, largest_loser, capital_used, return_percentage,
+              best_strategy, worst_strategy, best_symbol, worst_symbol, day_review_score, score_breakdown, ai_review, treasury
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)`,
+            [
+              item.id, item.periodType, item.date, item.tradeCount, item.winningTrades, item.losingTrades, item.netPnL, item.grossProfit, item.grossLoss,
+              item.winRate, item.profitFactor, item.averageRR, item.largestWinner, item.largestLoser, item.capitalUsed, item.returnPercentage,
+              item.bestStrategy, item.worstStrategy, item.bestSymbol, item.worstSymbol, item.dayReviewScore,
+              JSON.stringify(item.scoreBreakdown || {}), JSON.stringify(item.aiReview || {}), JSON.stringify(item.treasury || {})
+            ]
+          );
+        }
+      };
+
+      await insertSnapshot('daily_analytics', data.dailyAnalytics);
+      await insertSnapshot('weekly_analytics', data.weeklyAnalytics);
+      await insertSnapshot('monthly_analytics', data.monthlyAnalytics);
+      await insertSnapshot('quarterly_analytics', data.quarterlyAnalytics);
+      await insertSnapshot('yearly_analytics', data.yearlyAnalytics);
 
       await client.query('COMMIT');
       return true;

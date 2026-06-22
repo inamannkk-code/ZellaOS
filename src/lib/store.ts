@@ -1,6 +1,331 @@
 import { create } from 'zustand';
-import { Broker, BankAccount, CapitalLedgerEntry, Trade, Playbook, Goal, NetWorthItem, AICoachInsight, FileVaultItem, ImportBatch } from './types';
+import { Broker, BankAccount, CapitalLedgerEntry, Trade, Playbook, Goal, NetWorthItem, AICoachInsight, FileVaultItem, ImportBatch, AnalyticsSnapshot, DayReviewScoreBreakdown, AIReviewEngineOutput, TreasuryIntegrationInfo } from './types';
 import { mockBrokers, mockBankAccounts, mockLedger, mockTrades, mockPlaybooks, mockGoals, mockNetWorth, mockAIInsights, mockVault } from './mockData';
+
+function getWeekKey(date: Date) {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export function recalculateAnalyticsSnapshots(
+  trades: Trade[],
+  brokers: Broker[],
+  bankAccounts: BankAccount[],
+  ledger: CapitalLedgerEntry[]
+) {
+  const closedTrades = trades.filter(t => t.status === 'CLOSED');
+
+  const createBaseSnapshot = (id: string, periodType: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly', dateStr: string): AnalyticsSnapshot => {
+    return {
+      id,
+      periodType,
+      date: dateStr,
+      tradeCount: 0,
+      winningTrades: 0,
+      losingTrades: 0,
+      netPnL: 0,
+      grossProfit: 0,
+      grossLoss: 0,
+      winRate: 0,
+      profitFactor: 0,
+      averageRR: 0,
+      largestWinner: 0,
+      largestLoser: 0,
+      capitalUsed: 0,
+      returnPercentage: 0,
+      bestStrategy: 'N/A',
+      worstStrategy: 'N/A',
+      bestSymbol: 'N/A',
+      worstSymbol: 'N/A',
+      dayReviewScore: 100,
+      scoreBreakdown: {
+        discipline: 100,
+        riskManagement: 100,
+        execution: 100,
+        strategyAdherence: 100,
+        psychology: 100,
+        pnlQuality: 100,
+        summary: 'No trades executed in this period.'
+      },
+      aiReview: {
+        whatWorked: 'No trades to analyze.',
+        whatFailed: 'No trades to analyze.',
+        bestSetup: 'N/A',
+        worstSetup: 'N/A',
+        psychologicalMistakes: 'None detected.',
+        improvementSuggestions: 'Trade liquid instruments with structural setups.',
+        riskSuggestions: 'Maintain a 1:2 risk-to-reward ratio minimum.',
+        capitalSuggestions: 'Keep capital allocations optimized across accounts.'
+      },
+      treasury: {
+        capitalUsed: 0,
+        brokerUsed: 'None',
+        bankSource: 'None',
+        accountSource: 'None',
+        capitalEfficiency: 0,
+        returnOnCapital: 0
+      }
+    };
+  };
+
+  const aggregateSnapshot = (
+    baseSnap: AnalyticsSnapshot,
+    periodTrades: Trade[],
+    periodLedger: CapitalLedgerEntry[],
+    periodBrokers: Broker[]
+  ): AnalyticsSnapshot => {
+    if (periodTrades.length === 0) return baseSnap;
+
+    const count = periodTrades.length;
+    const wins = periodTrades.filter(t => (t.pnl || 0) > 0);
+    const losses = periodTrades.filter(t => (t.pnl || 0) < 0);
+    const netPnL = periodTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
+    const grossProfit = wins.reduce((sum, t) => sum + (t.pnl || 0), 0);
+    const grossLoss = losses.reduce((sum, t) => sum + Math.abs(t.pnl || 0), 0);
+    const winRate = count > 0 ? (wins.length / count) * 100 : 0;
+    const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 99.9 : 0;
+    
+    const rrs = periodTrades.filter(t => t.rr !== undefined).map(t => t.rr);
+    const averageRR = rrs.length > 0 ? rrs.reduce((sum, r) => sum + r, 0) / rrs.length : 2.0;
+
+    let largestWinner = 0;
+    let largestLoser = 0;
+    periodTrades.forEach(t => {
+      if (t.pnl !== null) {
+        if (t.pnl > largestWinner) largestWinner = t.pnl;
+        if (t.pnl < largestLoser) largestLoser = t.pnl;
+      }
+    });
+
+    const capitalUsed = periodTrades.reduce((sum, t) => sum + (t.quantity * t.entryPrice), 0);
+
+    const strategyPnL: Record<string, number> = {};
+    const symbolPnL: Record<string, number> = {};
+    periodTrades.forEach(t => {
+      const setup = t.setup || 'Unplanned Trade';
+      strategyPnL[setup] = (strategyPnL[setup] || 0) + (t.pnl || 0);
+      symbolPnL[t.symbol] = (symbolPnL[t.symbol] || 0) + (t.pnl || 0);
+    });
+
+    let bestStrategy = 'N/A';
+    let worstStrategy = 'N/A';
+    let bestSymbol = 'N/A';
+    let worstSymbol = 'N/A';
+
+    let maxStratPnL = -Infinity;
+    let minStratPnL = Infinity;
+    Object.entries(strategyPnL).forEach(([strat, pnl]) => {
+      if (pnl > maxStratPnL) { maxStratPnL = pnl; bestStrategy = strat; }
+      if (pnl < minStratPnL) { minStratPnL = pnl; worstStrategy = strat; }
+    });
+
+    let maxSymPnL = -Infinity;
+    let minSymPnL = Infinity;
+    Object.entries(symbolPnL).forEach(([sym, pnl]) => {
+      if (pnl > maxSymPnL) { maxSymPnL = pnl; bestSymbol = sym; }
+      if (pnl < minSymPnL) { minSymPnL = pnl; worstSymbol = sym; }
+    });
+
+    let disciplineScore = 100;
+    let psychologyScore = 100;
+    let impulsiveCount = 0;
+    let revengeCount = 0;
+    let greedyCount = 0;
+    let fearfulCount = 0;
+    let mistakesCount = 0;
+
+    periodTrades.forEach(t => {
+      if (t.emotion === 'Impulsive') { disciplineScore -= 20; impulsiveCount++; }
+      if (t.emotion === 'Revenge Trading') { disciplineScore -= 25; revengeCount++; }
+      if (t.emotion === 'Greedy') { psychologyScore -= 15; greedyCount++; }
+      if (t.emotion === 'Fearful') { psychologyScore -= 10; fearfulCount++; }
+      if (t.mistakes && t.mistakes.length > 0) {
+        mistakesCount += t.mistakes.length;
+        disciplineScore -= (t.mistakes.length * 10);
+      }
+    });
+    disciplineScore = Math.max(0, Math.min(100, disciplineScore));
+    psychologyScore = Math.max(0, Math.min(100, psychologyScore));
+
+    const tradesWithStops = periodTrades.filter(t => t.stoplossValue !== undefined && t.stoplossValue > 0);
+    const riskManagementScore = Math.round(count > 0 ? (tradesWithStops.length / count) * 100 : 100);
+
+    const executionScore = Math.max(0, Math.min(100, Math.round(averageRR >= 2 ? 100 : (averageRR / 2) * 100)));
+
+    const unplannedTrades = periodTrades.filter(t => t.setup === 'Unplanned Trade' || !t.setup);
+    const strategyAdherenceScore = Math.max(0, Math.min(100, Math.round(count > 0 ? ((count - unplannedTrades.length) / count) * 100 : 100)));
+
+    const pnlQualityScore = Math.max(0, Math.min(100, Math.round((winRate * 0.6) + (Math.min(profitFactor, 3) / 3 * 40))));
+
+    const dayReviewScore = Math.round(
+      (disciplineScore * 0.25) +
+      (riskManagementScore * 0.20) +
+      (executionScore * 0.15) +
+      (strategyAdherenceScore * 0.15) +
+      (psychologyScore * 0.10) +
+      (pnlQualityScore * 0.15)
+    );
+
+    let summaryText = 'Excellent trading session. Highly disciplined execution.';
+    if (dayReviewScore < 50) {
+      summaryText = 'Difficult trading session. High impulsive mistakes and poor risk controls.';
+    } else if (dayReviewScore < 75) {
+      summaryText = 'Decent execution, but room for improvement in exits and strategy adherence.';
+    } else if (disciplineScore < 80) {
+      summaryText = 'Good overall results, but emotion-based trades affected discipline.';
+    } else if (riskManagementScore < 80) {
+      summaryText = 'Strong PnL, but lack of set stop losses is exposing capital to high risk.';
+    }
+
+    const whatWorkedList: string[] = [];
+    const whatFailedList: string[] = [];
+    const mistakesList: string[] = [];
+
+    if (wins.length > 0) {
+      whatWorkedList.push(`Profited ₹${grossProfit.toLocaleString('en-IN')} on setup "${bestStrategy}" across ${wins.length} trades.`);
+    }
+    if (losses.length > 0) {
+      whatFailedList.push(`Lost ₹${grossLoss.toLocaleString('en-IN')} on setup "${worstStrategy}" across ${losses.length} trades.`);
+    }
+    if (impulsiveCount > 0) mistakesList.push(`Revenge/Impulsive trading occurred on ${impulsiveCount + revengeCount} positions.`);
+    if (mistakesCount > 0) mistakesList.push(`Identified mistakes like FOMO and chasing price.`);
+
+    const aiReview: AIReviewEngineOutput = {
+      whatWorked: whatWorkedList.join(' ') || 'Maintained flat positions. No significant winners.',
+      whatFailed: whatFailedList.join(' ') || 'No significant losses logged.',
+      bestSetup: bestStrategy,
+      worstSetup: worstStrategy,
+      psychologicalMistakes: mistakesList.join(' ') || 'None detected. Strong emotional control.',
+      improvementSuggestions: unplannedTrades.length > 0
+        ? `Avoid unplanned trades. You took ${unplannedTrades.length} discretionary trades outside your playbooks.`
+        : `Continue trading "${bestStrategy}". Excellent setup alignment.`,
+      riskSuggestions: tradesWithStops.length < count
+        ? `Ensure strict stop loss orders are set before entering positions. ${count - tradesWithStops.length} trades entered without active stops.`
+        : 'Good risk hygiene. Capital protected with system stops.',
+      capitalSuggestions: `Capital deployment was ₹${capitalUsed.toLocaleString('en-IN')}. Return on capital is ${(capitalUsed > 0 ? (netPnL / capitalUsed) * 100 : 0).toFixed(1)}%.`
+    };
+
+    const brokersUsed = Array.from(new Set(periodTrades.map(t => {
+      const broker = periodBrokers.find(b => b.id === t.brokerId);
+      return broker ? broker.name : 'Unknown';
+    }))).join(', ');
+
+    const bankSources = Array.from(new Set(periodLedger
+      .filter(l => l.toAccountName.toLowerCase().includes('reserve') || periodBrokers.some(b => l.toAccountName.toLowerCase().includes(b.name.toLowerCase())))
+      .map(l => l.fromAccountName)
+    )).join(', ') || 'Central Trading Reserve';
+
+    const returnOnCapital = capitalUsed > 0 ? (netPnL / capitalUsed) * 100 : 0;
+    const capitalEfficiency = Math.round(capitalUsed > 0 ? Math.min((netPnL / capitalUsed) * 100 * 2, 100) : 0);
+
+    const treasury: TreasuryIntegrationInfo = {
+      capitalUsed,
+      brokerUsed: brokersUsed || 'N/A',
+      bankSource: bankSources,
+      accountSource: brokersUsed || 'Unknown Broker',
+      capitalEfficiency,
+      returnOnCapital: Math.round(returnOnCapital * 100) / 100
+    };
+
+    const returnPercentage = capitalUsed > 0 ? (netPnL / capitalUsed) * 100 : 0;
+
+    return {
+      ...baseSnap,
+      tradeCount: count,
+      winningTrades: wins.length,
+      losingTrades: losses.length,
+      netPnL,
+      grossProfit,
+      grossLoss,
+      winRate: Math.round(winRate * 10) / 10,
+      profitFactor: Math.round(profitFactor * 100) / 100,
+      averageRR: Math.round(averageRR * 100) / 100,
+      largestWinner,
+      largestLoser,
+      capitalUsed,
+      returnPercentage: Math.round(returnPercentage * 100) / 100,
+      bestStrategy,
+      worstStrategy,
+      bestSymbol,
+      worstSymbol,
+      dayReviewScore,
+      scoreBreakdown: {
+        discipline: disciplineScore,
+        riskManagement: riskManagementScore,
+        execution: executionScore,
+        strategyAdherence: strategyAdherenceScore,
+        psychology: psychologyScore,
+        pnlQuality: pnlQualityScore,
+        summary: summaryText
+      },
+      aiReview,
+      treasury
+    };
+  };
+
+  const dailyMap: Record<string, Trade[]> = {};
+  const weeklyMap: Record<string, Trade[]> = {};
+  const monthlyMap: Record<string, Trade[]> = {};
+  const quarterlyMap: Record<string, Trade[]> = {};
+  const yearlyMap: Record<string, Trade[]> = {};
+
+  closedTrades.forEach(t => {
+    if (!t.date) return;
+    const dateObj = new Date(t.date);
+    const dailyKey = t.date.split('T')[0];
+    if (!dailyMap[dailyKey]) dailyMap[dailyKey] = [];
+    dailyMap[dailyKey].push(t);
+
+    const weeklyKey = getWeekKey(dateObj);
+    if (!weeklyMap[weeklyKey]) weeklyMap[weeklyKey] = [];
+    weeklyMap[weeklyKey].push(t);
+
+    const monthlyKey = dailyKey.substring(0, 7);
+    if (!monthlyMap[monthlyKey]) monthlyMap[monthlyKey] = [];
+    monthlyMap[monthlyKey].push(t);
+
+    const quarter = Math.floor(dateObj.getMonth() / 3) + 1;
+    const quarterlyKey = `${dateObj.getFullYear()}-Q${quarter}`;
+    if (!quarterlyMap[quarterlyKey]) quarterlyMap[quarterlyKey] = [];
+    quarterlyMap[quarterlyKey].push(t);
+
+    const yearlyKey = String(dateObj.getFullYear());
+    if (!yearlyMap[yearlyKey]) yearlyMap[yearlyKey] = [];
+    yearlyMap[yearlyKey].push(t);
+  });
+
+  const dailyAnalytics: AnalyticsSnapshot[] = Object.entries(dailyMap).map(([key, list]) => {
+    return aggregateSnapshot(createBaseSnapshot(key, 'daily', key), list, ledger, brokers);
+  });
+
+  const weeklyAnalytics: AnalyticsSnapshot[] = Object.entries(weeklyMap).map(([key, list]) => {
+    return aggregateSnapshot(createBaseSnapshot(key, 'weekly', key), list, ledger, brokers);
+  });
+
+  const monthlyAnalytics: AnalyticsSnapshot[] = Object.entries(monthlyMap).map(([key, list]) => {
+    return aggregateSnapshot(createBaseSnapshot(key, 'monthly', key), list, ledger, brokers);
+  });
+
+  const quarterlyAnalytics: AnalyticsSnapshot[] = Object.entries(quarterlyMap).map(([key, list]) => {
+    return aggregateSnapshot(createBaseSnapshot(key, 'quarterly', key), list, ledger, brokers);
+  });
+
+  const yearlyAnalytics: AnalyticsSnapshot[] = Object.entries(yearlyMap).map(([key, list]) => {
+    return aggregateSnapshot(createBaseSnapshot(key, 'yearly', key), list, ledger, brokers);
+  });
+
+  return {
+    dailyAnalytics,
+    weeklyAnalytics,
+    monthlyAnalytics,
+    quarterlyAnalytics,
+    yearlyAnalytics
+  };
+}
 
 // DB Auto-Sync Helpers
 let lastSyncedDataStr = '';
@@ -20,7 +345,12 @@ const syncState = async (state: any) => {
         netWorth: state.netWorth,
         aiInsights: state.aiInsights,
         vault: state.vault,
-        importBatches: state.importBatches
+        importBatches: state.importBatches,
+        dailyAnalytics: state.dailyAnalytics,
+        weeklyAnalytics: state.weeklyAnalytics,
+        monthlyAnalytics: state.monthlyAnalytics,
+        quarterlyAnalytics: state.quarterlyAnalytics,
+        yearlyAnalytics: state.yearlyAnalytics
       })
     });
   } catch (err) {
@@ -50,7 +380,12 @@ const syncMiddleware = (config: any) => (set: any, get: any, api: any) =>
           netWorth: state.netWorth,
           aiInsights: state.aiInsights,
           vault: state.vault,
-          importBatches: state.importBatches
+          importBatches: state.importBatches,
+          dailyAnalytics: state.dailyAnalytics,
+          weeklyAnalytics: state.weeklyAnalytics,
+          monthlyAnalytics: state.monthlyAnalytics,
+          quarterlyAnalytics: state.quarterlyAnalytics,
+          yearlyAnalytics: state.yearlyAnalytics
         };
         const currentDataStr = JSON.stringify(currentData);
         if (currentDataStr !== lastSyncedDataStr) {
@@ -74,6 +409,12 @@ interface ZellaState {
   aiInsights: AICoachInsight[];
   vault: FileVaultItem[];
   importBatches: ImportBatch[];
+  
+  dailyAnalytics: AnalyticsSnapshot[];
+  weeklyAnalytics: AnalyticsSnapshot[];
+  monthlyAnalytics: AnalyticsSnapshot[];
+  quarterlyAnalytics: AnalyticsSnapshot[];
+  yearlyAnalytics: AnalyticsSnapshot[];
   
   // Filters and active states
   selectedBrokerId: string; // 'all' or specific broker ID
@@ -131,6 +472,21 @@ export const useStore = create<ZellaState>(
         const res = await fetch('/api/db/sync');
         const json = await res.json();
         if (json.success && json.data) {
+          const snaps = (json.data.dailyAnalytics && json.data.dailyAnalytics.length > 0)
+            ? {
+                dailyAnalytics: json.data.dailyAnalytics,
+                weeklyAnalytics: json.data.weeklyAnalytics,
+                monthlyAnalytics: json.data.monthlyAnalytics,
+                quarterlyAnalytics: json.data.quarterlyAnalytics,
+                yearlyAnalytics: json.data.yearlyAnalytics
+              }
+            : recalculateAnalyticsSnapshots(
+                json.data.trades || mockTrades,
+                json.data.brokers || mockBrokers,
+                json.data.bankAccounts || mockBankAccounts,
+                json.data.ledger || mockLedger
+              );
+
           const currentData = {
             brokers: json.data.brokers || mockBrokers,
             bankAccounts: json.data.bankAccounts || mockBankAccounts,
@@ -141,7 +497,8 @@ export const useStore = create<ZellaState>(
             netWorth: json.data.netWorth || mockNetWorth,
             aiInsights: json.data.aiInsights || mockAIInsights,
             vault: json.data.vault || mockVault,
-            importBatches: json.data.importBatches || []
+            importBatches: json.data.importBatches || [],
+            ...snaps
           };
           lastSyncedDataStr = JSON.stringify(currentData);
           set({
@@ -151,6 +508,7 @@ export const useStore = create<ZellaState>(
         } else {
           set({ isHydrated: true });
           const state = get();
+          const snaps = recalculateAnalyticsSnapshots(state.trades, state.brokers, state.bankAccounts, state.ledger);
           const currentData = {
             brokers: state.brokers,
             bankAccounts: state.bankAccounts,
@@ -161,9 +519,15 @@ export const useStore = create<ZellaState>(
             netWorth: state.netWorth,
             aiInsights: state.aiInsights,
             vault: state.vault,
-            importBatches: state.importBatches
+            importBatches: state.importBatches,
+            dailyAnalytics: snaps.dailyAnalytics,
+            weeklyAnalytics: snaps.weeklyAnalytics,
+            monthlyAnalytics: snaps.monthlyAnalytics,
+            quarterlyAnalytics: snaps.quarterlyAnalytics,
+            yearlyAnalytics: snaps.yearlyAnalytics
           };
           lastSyncedDataStr = JSON.stringify(currentData);
+          set(currentData);
           triggerSync();
         }
       } catch (err) {
@@ -182,6 +546,11 @@ export const useStore = create<ZellaState>(
   aiInsights: mockAIInsights,
   vault: mockVault,
   importBatches: [],
+  dailyAnalytics: [],
+  weeklyAnalytics: [],
+  monthlyAnalytics: [],
+  quarterlyAnalytics: [],
+  yearlyAnalytics: [],
   
   isLoggedIn: false,
   login: (userId: string, pass: string) => {
@@ -259,11 +628,14 @@ export const useStore = create<ZellaState>(
         return g;
       });
 
+      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
+
       return {
         trades: updatedTrades,
         brokers: updatedBrokers,
         netWorth: updatedNetWorth,
-        goals: updatedGoals
+        goals: updatedGoals,
+        ...snaps
       };
     });
   },
@@ -298,9 +670,12 @@ export const useStore = create<ZellaState>(
         return broker;
       });
       
+      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
+
       return {
         trades: updatedTrades,
-        brokers: updatedBrokers
+        brokers: updatedBrokers,
+        ...snaps
       };
     });
   },
@@ -360,12 +735,15 @@ export const useStore = create<ZellaState>(
         }
         return g;
       });
+
+      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
       
       return {
         trades: updatedTrades,
         brokers: updatedBrokers,
         netWorth: updatedNetWorth,
-        goals: updatedGoals
+        goals: updatedGoals,
+        ...snaps
       };
     });
   },
@@ -419,12 +797,15 @@ export const useStore = create<ZellaState>(
         return g;
       });
       
+      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
+
       return {
         trades: updatedTrades,
         importBatches: updatedBatches,
         brokers: updatedBrokers,
         netWorth: updatedNetWorth,
-        goals: updatedGoals
+        goals: updatedGoals,
+        ...snaps
       };
     });
   },
@@ -478,12 +859,15 @@ export const useStore = create<ZellaState>(
         return g;
       });
       
+      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
+
       return {
         trades: updatedTrades,
         importBatches: updatedBatches,
         brokers: updatedBrokers,
         netWorth: updatedNetWorth,
-        goals: updatedGoals
+        goals: updatedGoals,
+        ...snaps
       };
     });
   },
@@ -511,9 +895,12 @@ export const useStore = create<ZellaState>(
         updatedAt: new Date().toISOString().split('T')[0]
       };
       
+      const snaps = recalculateAnalyticsSnapshots(state.trades, updatedBrokers, state.bankAccounts, state.ledger);
+
       return {
         brokers: updatedBrokers,
-        netWorth: [...state.netWorth, newNetWorthItem]
+        netWorth: [...state.netWorth, newNetWorthItem],
+        ...snaps
       };
     });
   },
@@ -637,12 +1024,16 @@ export const useStore = create<ZellaState>(
         }
         return nw;
       });
+
+      const updatedLedger = [newLedgerEntry, ...state.ledger];
+      const snaps = recalculateAnalyticsSnapshots(state.trades, updatedBrokers, updatedBanks, updatedLedger);
       
       return {
         bankAccounts: updatedBanks,
         brokers: updatedBrokers,
-        ledger: [newLedgerEntry, ...state.ledger],
-        netWorth: updatedNetWorth
+        ledger: updatedLedger,
+        netWorth: updatedNetWorth,
+        ...snaps
       };
     });
     
@@ -678,7 +1069,12 @@ export const useStore = create<ZellaState>(
       netWorth: mockNetWorth,
       aiInsights: mockAIInsights,
       vault: mockVault,
-      importBatches: []
+      importBatches: [],
+      dailyAnalytics: [],
+      weeklyAnalytics: [],
+      monthlyAnalytics: [],
+      quarterlyAnalytics: [],
+      yearlyAnalytics: []
     });
   },
   
@@ -722,10 +1118,14 @@ export const useStore = create<ZellaState>(
         return nw;
       });
 
+      const updatedLedger = [ledgerEntry, ...state.ledger];
+      const snaps = recalculateAnalyticsSnapshots(state.trades, state.brokers, updatedAccounts, updatedLedger);
+
       return {
         bankAccounts: updatedAccounts,
-        ledger: [ledgerEntry, ...state.ledger],
-        netWorth: updatedNetWorth
+        ledger: updatedLedger,
+        netWorth: updatedNetWorth,
+        ...snaps
       };
     });
   }

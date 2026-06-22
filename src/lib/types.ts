@@ -119,3 +119,61 @@ export interface FileVaultItem {
   uploadedAt: string;
   url: string;
 }
+
+export interface DayReviewScoreBreakdown {
+  discipline: number;
+  riskManagement: number;
+  execution: number;
+  strategyAdherence: number;
+  psychology: number;
+  pnlQuality: number;
+  summary: string;
+}
+
+export interface AIReviewEngineOutput {
+  whatWorked: string;
+  whatFailed: string;
+  bestSetup: string;
+  worstSetup: string;
+  psychologicalMistakes: string;
+  improvementSuggestions: string;
+  riskSuggestions: string;
+  capitalSuggestions: string;
+}
+
+export interface TreasuryIntegrationInfo {
+  capitalUsed: number;
+  brokerUsed: string;
+  bankSource: string;
+  accountSource: string;
+  capitalEfficiency: number;
+  returnOnCapital: number;
+}
+
+export interface AnalyticsSnapshot {
+  id: string; // Period key
+  periodType: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+  date: string;
+  tradeCount: number;
+  winningTrades: number;
+  losingTrades: number;
+  netPnL: number;
+  grossProfit: number;
+  grossLoss: number;
+  winRate: number;
+  profitFactor: number;
+  averageRR: number;
+  largestWinner: number;
+  largestLoser: number;
+  capitalUsed: number;
+  returnPercentage: number;
+  bestStrategy: string;
+  worstStrategy: string;
+  bestSymbol: string;
+  worstSymbol: string;
+  dayReviewScore: number;
+  scoreBreakdown: DayReviewScoreBreakdown;
+  aiReview: AIReviewEngineOutput;
+  treasury: TreasuryIntegrationInfo;
+}
+
