@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const url = request.nextUrl.clone();
   const host = request.headers.get('host') || '';
 
@@ -16,6 +16,10 @@ export function middleware(request: NextRequest) {
 
   return NextResponse.next();
 }
+
+// Fallback exports for maximum compatibility with the custom Next.js runner
+export const middleware = proxy;
+export default proxy;
 
 export const config = {
   matcher: [
