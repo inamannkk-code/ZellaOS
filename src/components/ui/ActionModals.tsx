@@ -136,6 +136,7 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
   const [detectedBrokerName, setDetectedBrokerName] = useState<string>('Custom Broker');
   const [detectedBrokerConfidence, setDetectedBrokerConfidence] = useState<number>(80);
   const [rawGridPreview, setRawGridPreview] = useState<any[][]>([]);
+  const [importPortfolioTrades, setImportPortfolioTrades] = useState<any[]>([]);
 
   // Synchronize dynamic lists on modal open
   React.useEffect(() => {
@@ -352,6 +353,7 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
     setDetectedBrokerName('Custom Broker');
     setDetectedBrokerConfidence(80);
     setRawGridPreview([]);
+    setImportPortfolioTrades([]);
   };
 
   const processFile = async (file: File, updatedMappings: Record<string, string> = {}) => {
@@ -377,6 +379,7 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
         setColumnMappings(result.columnMappings || {});
         setColumnConfidence(result.columnConfidence || {});
         setPreviewTrades(result.trades || []);
+        setImportPortfolioTrades(result.portfolioTrades || []);
         setRawExecutionsCount(result.rawExecutionsCount || 0);
         setDetectedBrokerName(result.detectedBroker || 'Custom Broker');
         setDetectedBrokerConfidence(result.detectedBrokerConfidence || 80);
@@ -448,19 +451,27 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
     }));
     
     const brokerObj = brokers.find(b => b.id === importBrokerId);
+    const brokerNameVal = brokerObj ? brokerObj.name : detectedBrokerName;
+
+    // Map raw PortfolioTrades to point to the correct import batch and broker details
+    const portfolioTradesWithBroker = importPortfolioTrades.map((pt) => ({
+      ...pt,
+      importBatchId: batchId,
+      sourceBroker: brokerNameVal
+    }));
     
     const newBatch = {
       id: batchId,
       fileName: selectedFile ? selectedFile.name : 'Imported Statement.xlsx',
       uploadDate: new Date().toISOString().split('T')[0],
-      brokerName: brokerObj ? brokerObj.name : detectedBrokerName,
+      brokerName: brokerNameVal,
       tradesCount: tradesWithBroker.length,
       failedRows: 0,
       status: 'Success' as const,
       tradeIds: tradesWithBroker.map(t => t.id)
     };
     
-    addImportBatch(newBatch, tradesWithBroker);
+    addImportBatch(newBatch, tradesWithBroker, portfolioTradesWithBroker);
     setDateRangeFilter('all'); // Auto-switch date range to 'all' so that imported trades are immediately visible
     setImportStep('success');
   };

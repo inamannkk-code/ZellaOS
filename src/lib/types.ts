@@ -177,3 +177,100 @@ export interface AnalyticsSnapshot {
   treasury: TreasuryIntegrationInfo;
 }
 
+export interface PortfolioTrade {
+  tradeId: string;
+  orderId?: string;
+  exchangeOrderId?: string;
+  symbol: string;
+  isin?: string;
+  exchange?: string;
+  segment: 'EQUITY_DELIVERY' | 'EQUITY_INTRADAY' | 'FUTURES' | 'OPTIONS' | 'CURRENCY' | 'COMMODITY';
+  product?: string;
+  buySell: 'BUY' | 'SELL';
+  quantity: number;
+  price: number;
+  tradeDate: string; // YYYY-MM-DD
+  tradeTime?: string; // HH:MM:SS
+  brokerage: number;
+  stt: number;
+  gst: number;
+  exchangeCharges: number;
+  sebiCharges: number;
+  stampDuty: number;
+  netAmount: number;
+  settlementNumber?: string;
+  sourceBroker: string;
+  importBatchId?: string;
+  notes?: string;
+  emotion?: string;
+  mistakes?: string[];
+  lessonsLearned?: string;
+}
+
+export interface FIFOLot {
+  id: string;
+  symbol: string;
+  quantity: number;
+  price: number;
+  date: string;
+  time?: string;
+  segment: string;
+  sourceTradeId: string;
+}
+
+export interface PortfolioHolding {
+  symbol: string;
+  remainingQuantity: number;
+  fifoCost: number;
+  averageCost: number;
+  investedAmount: number;
+  currentPrice: number;
+  currentValue: number;
+  unrealizedProfit: number;
+  unrealizedPct: number;
+  lastUpdated: string;
+}
+
+export interface RealizedTrade {
+  tradeId: string;
+  matchedBuyTradeIds: string[];
+  fifoCost: number;
+  sellValue: number;
+  grossProfit: number;
+  charges: number;
+  netProfit: number;
+  holdingPeriod: number; // in days
+  taxCategory: 'STCG' | 'LTCG' | 'INTRADAY' | 'BUSINESS_FO' | 'OTHER';
+}
+
+export interface DailyPortfolioSnapshot {
+  date: string; // YYYY-MM-DD
+  portfolioValue: number;
+  investedValue: number;
+  cash: number;
+  realizedPnL: number;
+  unrealizedPnL: number;
+  totalPnL: number;
+  dailyReturn: number;
+  cumulativeReturn: number;
+}
+
+export interface CorporateAction {
+  id: string;
+  date: string;
+  symbol: string;
+  type: 'SPLIT' | 'BONUS' | 'MERGER' | 'DIVIDEND';
+  ratio?: number; // split ratio e.g. 5 for 5-for-1 split, bonus ratio e.g. 1 for 1-for-1 bonus
+  cashAmount?: number; // for dividends
+  notes?: string;
+}
+
+export interface ValidationWarning {
+  type: 'DUPLICATE' | 'MISSING' | 'NEGATIVE_QTY' | 'TIMESTAMP' | 'OUT_OF_ORDER' | 'ACTION_MISMATCH' | 'QTY_MISMATCH' | 'UNKNOWN_SYMBOL';
+  symbol: string;
+  description: string;
+  date: string;
+  severity: 'WARNING' | 'ERROR';
+}
+
+

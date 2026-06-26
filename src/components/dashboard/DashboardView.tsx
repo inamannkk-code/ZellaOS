@@ -3,10 +3,8 @@
 import React, { useState, useMemo } from 'react';
 import { 
   TrendingUp, 
-  Percent, 
   Activity, 
   Target, 
-  AlertTriangle, 
   Wallet, 
   ArrowUpRight, 
   ArrowDownRight, 
@@ -19,1277 +17,840 @@ import {
   Printer,
   Download,
   Award,
-  BookOpen,
-  Shield,
+  Info,
   Clock,
-  Coins,
-  History,
-  Info
+  Shield,
+  Eye,
+  CheckCircle,
+  AlertTriangle
 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, BarChart, Bar } from 'recharts';
 import { useStore, getFilteredTrades, getFilteredBrokers } from '@/lib/store';
-import TradeDetailModal from '../ui/TradeDetailModal';
-import { AnalyticsSnapshot, Trade } from '@/lib/types';
-
-const getWeekKey = (date: Date) => {
-  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const dayNum = d.getUTCDay() || 7;
-  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-  const weekNo = Math.ceil((((d.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
-};
+import { AnalyticsSnapshot, Trade, PortfolioHolding, RealizedTrade, PortfolioTrade } from '@/lib/types';
 
 export default function DashboardView() {
   const store = useStore();
   const { 
     bankAccounts, goals, aiInsights, selectedBrokerId,
     dailyAnalytics, weeklyAnalytics, monthlyAnalytics, quarterlyAnalytics, yearlyAnalytics,
-    trades: allTrades, brokers: allBrokers, ledger: allLedger
+    trades: allTrades, brokers: allBrokers, ledger: allLedger,
+    portfolioHoldings, realizedTrades, dailySnapshots, portfolioTrades, validationWarnings
   } = store;
 
+  // Selected trade for FIFO trace drawer
+  const [selectedRealizedTrade, setSelectedRealizedTrade] = useState<Trade | null>(null);
+  const [isTraceDrawerOpen, setIsTraceDrawerOpen] = useState(false);
+
+  // Filtered lists
   const activeTrades = getFilteredTrades(store);
   const filteredBrokers = getFilteredBrokers(store);
-
   const closedTrades = activeTrades.filter(t => t.status === 'CLOSED');
-  const winRate = closedTrades.length > 0 
-    ? (closedTrades.filter(t => (t.pnl || 0) > 0).length / closedTrades.length) * 100 
+
+  // 1. Calculate General Dashboard Metrics from FIFO Source of Truth
+  const netRealizedPnL = realizedTrades.reduce((sum, rt) => sum + rt.netProfit, 0);
+  const netUnrealizedPnL = portfolioHoldings.reduce((sum, h) => sum + h.unrealizedProfit, 0);
+  const totalHoldingsValue = portfolioHoldings.reduce((sum, h) => sum + h.currentValue, 0);
+  
+  // Kotak + SBI default cash = 500k + realized PnL
+  const latestSnapshot = dailySnapshots.length > 0 ? dailySnapshots[dailySnapshots.length - 1] : null;
+  const cashBalance = latestSnapshot ? latestSnapshot.cash : 500000;
+  const portfolioTotalValue = cashBalance + totalHoldingsValue;
+
+  const winRate = realizedTrades.length > 0
+    ? (realizedTrades.filter(t => t.netProfit > 0).length / realizedTrades.length) * 100
     : 0;
 
-  const totalPnL = closedTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-  
-  const winningTrades = closedTrades.filter(t => (t.pnl || 0) > 0);
-  const losingTrades = closedTrades.filter(t => (t.pnl || 0) < 0);
-  
-  const avgWinner = winningTrades.length > 0 
-    ? winningTrades.reduce((sum, t) => sum + (t.pnl || 0), 0) / winningTrades.length 
+  const winningTrades = realizedTrades.filter(t => t.netProfit > 0);
+  const losingTrades = realizedTrades.filter(t => t.netProfit < 0);
+
+  const avgWinner = winningTrades.length > 0
+    ? winningTrades.reduce((sum, t) => sum + t.netProfit, 0) / winningTrades.length
     : 0;
-  const avgLoser = losingTrades.length > 0 
-    ? losingTrades.reduce((sum, t) => sum + Math.abs(t.pnl || 0), 0) / losingTrades.length 
+  const avgLoser = losingTrades.length > 0
+    ? losingTrades.reduce((sum, t) => sum + Math.abs(t.netProfit), 0) / losingTrades.length
     : 0;
 
-  const grossProfits = winningTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-  const grossLosses = losingTrades.reduce((sum, t) => sum + Math.abs(t.pnl || 0), 0);
+  const grossProfits = winningTrades.reduce((sum, t) => sum + t.netProfit, 0);
+  const grossLosses = losingTrades.reduce((sum, t) => sum + Math.abs(t.netProfit), 0);
   const profitFactor = grossLosses > 0 ? (grossProfits / grossLosses) : grossProfits > 0 ? 99.9 : 0;
 
-  const winRateFrac = winRate / 100;
-  const lossRateFrac = 1 - winRateFrac;
-  const expectancy = (winRateFrac * avgWinner) - (lossRateFrac * avgLoser);
+  // 2. Quantitative Performance Metrics (CAGR, Sharpe, Sortino, MDD)
+  const quantitativeMetrics = useMemo(() => {
+    let cagr = 0;
+    let maxDrawdown = 0;
+    let sharpe = 0;
+    let sortino = 0;
 
-  const activeCapital = filteredBrokers
-    .filter(b => selectedBrokerId === 'all' || b.id === selectedBrokerId)
-    .reduce((sum, b) => sum + b.currentCapital, 0);
+    const initialCapital = 500000;
 
-  const chartData = closedTrades
-    .slice()
-    .reverse()
-    .reduce((acc: { date: string; pnl: number; cumulative: number }[], trade) => {
-      const prevPnL = acc.length > 0 ? acc[acc.length - 1].cumulative : 0;
-      const cumulative = prevPnL + (trade.pnl || 0);
-      const formattedDate = new Date(trade.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
-      acc.push({
-        date: formattedDate,
-        pnl: trade.pnl || 0,
-        cumulative: cumulative
+    if (dailySnapshots.length > 1) {
+      // CAGR
+      const firstDate = new Date(dailySnapshots[0].date);
+      const lastDate = new Date(dailySnapshots[dailySnapshots.length - 1].date);
+      const diffDays = Math.ceil(Math.abs(lastDate.getTime() - firstDate.getTime()) / (86400000)) || 1;
+      
+      if (portfolioTotalValue > 0) {
+        cagr = (Math.pow(portfolioTotalValue / initialCapital, 365 / diffDays) - 1) * 100;
+      }
+
+      // Max Drawdown & Sharpe/Sortino
+      let peak = -Infinity;
+      const dailyReturns: number[] = [];
+      const negativeReturns: number[] = [];
+
+      dailySnapshots.forEach((snap, idx) => {
+        const val = snap.portfolioValue;
+        if (val > peak) peak = val;
+        const dd = peak > 0 ? (peak - val) / peak : 0;
+        if (dd > maxDrawdown) maxDrawdown = dd;
+
+        if (idx > 0) {
+          const prev = dailySnapshots[idx - 1].portfolioValue;
+          const ret = prev > 0 ? (val - prev) / prev : 0;
+          dailyReturns.push(ret);
+          if (ret < 0) negativeReturns.push(ret);
+        }
       });
-      return acc;
-    }, []);
 
-  if (chartData.length === 0) {
-    chartData.push({ date: 'No trades', pnl: 0, cumulative: 0 });
-  }
+      maxDrawdown = maxDrawdown * 100;
+
+      const dailyRf = 0.06 / 365; // 6% risk-free rate per annum
+      const meanReturn = dailyReturns.reduce((s, r) => s + r, 0) / dailyReturns.length;
+      
+      // Standard deviation for Sharpe
+      const variance = dailyReturns.reduce((s, r) => s + Math.pow(r - meanReturn, 2), 0) / dailyReturns.length;
+      const stdDev = Math.sqrt(variance);
+      if (stdDev > 0) {
+        sharpe = ((meanReturn - dailyRf) / stdDev) * Math.sqrt(252);
+      }
+
+      // Downside deviation for Sortino
+      const downsideVariance = negativeReturns.reduce((s, r) => s + Math.pow(r - meanReturn, 2), 0) / dailyReturns.length;
+      const downsideDeviation = Math.sqrt(downsideVariance);
+      if (downsideDeviation > 0) {
+        sortino = ((meanReturn - dailyRf) / downsideDeviation) * Math.sqrt(252);
+      }
+    }
+
+    return {
+      cagr: isNaN(cagr) || cagr === Infinity ? 0 : cagr,
+      maxDrawdown: isNaN(maxDrawdown) ? 0 : maxDrawdown,
+      sharpe: isNaN(sharpe) ? 0 : sharpe,
+      sortino: isNaN(sortino) ? 0 : sortino
+    };
+  }, [dailySnapshots, portfolioTotalValue]);
+
+  // Equity Curve Chart Data
+  const equityCurveData = useMemo(() => {
+    if (dailySnapshots.length === 0) {
+      return [{ date: 'Initial', value: 500000 }];
+    }
+    return dailySnapshots.map(snap => ({
+      date: new Date(snap.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
+      value: snap.portfolioValue
+    }));
+  }, [dailySnapshots]);
 
   // Timeframe Heatmap State
   const [heatmapTimeframe, setHeatmapTimeframe] = useState<'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'>('daily');
   const [heatmapOffset, setHeatmapOffset] = useState<number>(0);
 
-  // V3 Modal States
-  const [selectedCell, setSelectedCell] = useState<{ id: string; label: string; title: string; tradesCount: number } | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [activeModalTab, setActiveModalTab] = useState<'overview' | 'ledger' | 'treasury' | 'compare' | 'export'>('overview');
-  const [selectedLedgerTrade, setSelectedLedgerTrade] = useState<Trade | null>(null);
-  const [isDetailOpen, setIsDetailOpen] = useState(false);
-  const [comparePeriodId, setComparePeriodId] = useState<string>('');
-
-  const getStartOfWeek = (d: Date) => {
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-    const start = new Date(d);
-    start.setDate(diff);
-    start.setHours(0,0,0,0);
-    return start;
-  };
-
+  // Heatmap Cells Calculation
   const calendarCells = useMemo(() => {
-    switch (heatmapTimeframe) {
-      case 'weekly': {
-        const currentWeekStart = getStartOfWeek(new Date());
-        const baseStart = new Date(currentWeekStart);
-        baseStart.setDate(baseStart.getDate() + (heatmapOffset * 12 * 7));
+    const today = new Date();
+    const cellsLength = heatmapTimeframe === 'daily' ? 28 : heatmapTimeframe === 'weekly' || heatmapTimeframe === 'monthly' ? 12 : heatmapTimeframe === 'quarterly' ? 8 : 5;
+
+    return Array.from({ length: cellsLength }).map((_, index) => {
+      let cellStart = new Date();
+      let cellEnd = new Date();
+      let label = '';
+      let subLabel = '';
+      let title = '';
+      let cellId = '';
+
+      if (heatmapTimeframe === 'daily') {
+        const d = new Date();
+        d.setDate(today.getDate() - (cellsLength - 1 - index) + (heatmapOffset * cellsLength));
+        cellStart = new Date(d.setHours(0,0,0,0));
+        cellEnd = new Date(d.setHours(23,59,59,999));
+        cellId = cellStart.toISOString().split('T')[0];
+        label = String(cellStart.getDate());
+        subLabel = cellStart.toLocaleDateString('en-IN', { month: 'short' });
+        title = cellStart.toLocaleDateString('en-IN', { dateStyle: 'medium' });
+      } else if (heatmapTimeframe === 'weekly') {
+        const currentWeekStart = new Date(today.setDate(today.getDate() - today.getDay() + 1));
+        const weekStart = new Date(currentWeekStart);
+        weekStart.setDate(currentWeekStart.getDate() - (cellsLength - 1 - index) * 7 + (heatmapOffset * cellsLength * 7));
+        cellStart = new Date(weekStart.setHours(0,0,0,0));
+        cellEnd = new Date(weekStart);
+        cellEnd.setDate(weekStart.getDate() + 6);
+        cellEnd.setHours(23,59,59,999);
         
-        return Array.from({ length: 12 }).map((_, index) => {
-          const weekStart = new Date(baseStart);
-          weekStart.setDate(baseStart.getDate() - (11 - index) * 7);
-          const weekEnd = new Date(weekStart);
-          weekEnd.setDate(weekStart.getDate() + 6);
-          weekEnd.setHours(23, 59, 59, 999);
-          
-          const weekTrades = closedTrades.filter(t => {
-            const tTime = new Date(t.date).getTime();
-            return tTime >= weekStart.getTime() && tTime <= weekEnd.getTime();
-          });
-          const weekPnL = weekTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-          const weekKey = getWeekKey(weekStart);
-          
-          return {
-            id: weekKey,
-            label: `W${index + 1}`,
-            subLabel: weekStart.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
-            title: `Week of ${weekStart.toLocaleDateString('en-IN')} - ${weekEnd.toLocaleDateString('en-IN')}`,
-            pnl: weekPnL,
-            tradesCount: weekTrades.length
-          };
-        });
-      }
-      case 'monthly': {
-        const baseMonth = new Date();
-        baseMonth.setMonth(baseMonth.getMonth() + (heatmapOffset * 12));
-        
-        return Array.from({ length: 12 }).map((_, index) => {
-          const d = new Date(baseMonth.getFullYear(), baseMonth.getMonth() - (11 - index), 1);
-          const monthStart = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
-          const monthEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
-          
-          const monthTrades = closedTrades.filter(t => {
-            const tTime = new Date(t.date).getTime();
-            return tTime >= monthStart.getTime() && tTime <= monthEnd.getTime();
-          });
-          const monthPnL = monthTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-          const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-          
-          return {
-            id: monthKey,
-            label: d.toLocaleDateString('en-IN', { month: 'short' }),
-            subLabel: String(d.getFullYear()),
-            title: `${d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}`,
-            pnl: monthPnL,
-            tradesCount: monthTrades.length
-          };
-        });
-      }
-      case 'quarterly': {
-        const baseQuarterDate = new Date();
-        const currentQuarter = Math.floor(baseQuarterDate.getMonth() / 3);
-        const totalQuarterOffset = currentQuarter + (heatmapOffset * 8);
-        
-        return Array.from({ length: 8 }).map((_, index) => {
-          const targetQIdx = totalQuarterOffset - (7 - index);
-          const year = baseQuarterDate.getFullYear() + Math.floor(targetQIdx / 4);
-          let q = targetQIdx % 4;
-          if (q < 0) q += 4;
-          
-          const qStartMonth = q * 3;
-          const qStart = new Date(year, qStartMonth, 1, 0, 0, 0, 0);
-          const qEnd = new Date(year, qStartMonth + 3, 0, 23, 59, 59, 999);
-          
-          const qTrades = closedTrades.filter(t => {
-            const tTime = new Date(t.date).getTime();
-            return tTime >= qStart.getTime() && tTime <= qEnd.getTime();
-          });
-          const qPnL = qTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-          const quarterlyKey = `${year}-Q${q + 1}`;
-          
-          return {
-            id: quarterlyKey,
-            label: `Q${q + 1}`,
-            subLabel: String(year),
-            title: `${year} Q${q + 1} (${qStart.toLocaleDateString('en-IN', { month: 'short' })} - ${qEnd.toLocaleDateString('en-IN', { month: 'short' })})`,
-            pnl: qPnL,
-            tradesCount: qTrades.length
-          };
-        });
-      }
-      case 'yearly': {
-        const baseYear = new Date().getFullYear() + (heatmapOffset * 5);
-        return Array.from({ length: 5 }).map((_, index) => {
-          const year = baseYear - (4 - index);
-          const yearStart = new Date(year, 0, 1, 0, 0, 0, 0);
-          const yearEnd = new Date(year, 11, 31, 23, 59, 59, 999);
-          
-          const yearTrades = closedTrades.filter(t => {
-            const tTime = new Date(t.date).getTime();
-            return tTime >= yearStart.getTime() && tTime <= yearEnd.getTime();
-          });
-          const yearPnL = yearTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-          const yearlyKey = String(year);
-          
-          return {
-            id: yearlyKey,
-            label: String(year),
-            subLabel: 'Year',
-            title: `${year} Performance`,
-            pnl: yearPnL,
-            tradesCount: yearTrades.length
-          };
-        });
-      }
-      case 'daily':
-      default: {
-        const today = new Date();
-        return Array.from({ length: 28 }).map((_, index) => {
-          const d = new Date();
-          d.setDate(today.getDate() - (27 - index) + (heatmapOffset * 28));
-          const dateStr = d.toISOString().split('T')[0];
-          
-          const dayTrades = closedTrades.filter(t => t.date.startsWith(dateStr));
-          const dayPnL = dayTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-          
-          return {
-            id: dateStr,
-            label: String(d.getDate()),
-            subLabel: d.toLocaleDateString('en-IN', { month: 'short' }),
-            title: `${d.toLocaleDateString('en-IN')}`,
-            pnl: dayPnL,
-            tradesCount: dayTrades.length
-          };
-        });
-      }
-    }
-  }, [closedTrades, heatmapTimeframe, heatmapOffset]);
+        const dNum = cellStart.getUTCDay() || 7;
+        const weekD = new Date(cellStart);
+        weekD.setUTCDate(cellStart.getUTCDate() + 4 - dNum);
+        const yearStart = new Date(Date.UTC(weekD.getUTCFullYear(), 0, 1));
+        const weekNo = Math.ceil((((weekD.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+        cellId = `${weekD.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
 
-  const getGridColsClass = () => {
-    switch (heatmapTimeframe) {
-      case 'daily': return 'grid-cols-7';
-      case 'weekly':
-      case 'monthly': return 'grid-cols-4 md:grid-cols-6 lg:grid-cols-12';
-      case 'quarterly': return 'grid-cols-4 lg:grid-cols-8';
-      case 'yearly': return 'grid-cols-5';
-      default: return 'grid-cols-7';
-    }
-  };
+        label = `W${weekNo}`;
+        subLabel = cellStart.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
+        title = `Week ${weekNo} (${cellStart.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} - ${cellEnd.toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })})`;
+      } else if (heatmapTimeframe === 'monthly') {
+        const d = new Date(today.getFullYear(), today.getMonth() - (cellsLength - 1 - index) + (heatmapOffset * cellsLength), 1);
+        cellStart = new Date(d.getFullYear(), d.getMonth(), 1, 0, 0, 0, 0);
+        cellEnd = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59, 59, 999);
+        cellId = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        label = d.toLocaleDateString('en-IN', { month: 'short' });
+        subLabel = String(d.getFullYear());
+        title = d.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+      } else if (heatmapTimeframe === 'quarterly') {
+        const qIdx = Math.floor(today.getMonth() / 3) - (cellsLength - 1 - index) + (heatmapOffset * cellsLength);
+        const year = today.getFullYear() + Math.floor(qIdx / 4);
+        let q = qIdx % 4;
+        if (q < 0) q += 4;
+        cellStart = new Date(year, q * 3, 1, 0, 0, 0, 0);
+        cellEnd = new Date(year, (q + 1) * 3, 0, 23, 59, 59, 999);
+        cellId = `${year}-Q${q + 1}`;
+        label = `Q${q + 1}`;
+        subLabel = String(year);
+        title = `${year} Quarter ${q + 1}`;
+      } else if (heatmapTimeframe === 'yearly') {
+        const year = today.getFullYear() - (cellsLength - 1 - index) + (heatmapOffset * cellsLength);
+        cellStart = new Date(year, 0, 1, 0, 0, 0, 0);
+        cellEnd = new Date(year, 11, 31, 23, 59, 59, 999);
+        cellId = String(year);
+        label = String(year);
+        subLabel = 'Year';
+        title = `${year} Year Performance`;
+      }
 
-  const getCellColor = (cell: any) => {
-    if (cell.tradesCount === 0) {
-      return 'bg-gray-100 text-gray-400 hover:bg-gray-200/60 border border-gray-200/40';
-    }
-    if (cell.pnl === 0) {
-      return 'bg-blue-50 hover:bg-blue-100 text-blue-750 border border-blue-200 shadow-xs font-semibold';
-    }
-    if (cell.pnl > 0) {
-      return cell.pnl > 20000 
-        ? 'bg-emerald-700 hover:bg-emerald-800 text-emerald-50 border border-emerald-850/20 shadow-sm shadow-emerald-700/5 font-extrabold'
-        : 'bg-emerald-400 hover:bg-emerald-500 text-emerald-950 border border-emerald-500/20 font-bold';
-    } else {
-      return Math.abs(cell.pnl) > 20000
-        ? 'bg-red-700 hover:bg-red-800 text-red-50 border border-red-850/20 shadow-sm shadow-red-700/5 font-extrabold'
-        : 'bg-red-400 hover:bg-red-500 text-red-950 border border-red-500/20 font-bold';
-    }
-  };
+      // Filter realized trades in this timeframe
+      const cellTrades = realizedTrades.filter(rt => {
+        const sellTrade = portfolioTrades.find(pt => pt.tradeId === rt.tradeId);
+        if (!sellTrade) return false;
+        const sellDate = new Date(sellTrade.tradeDate).getTime();
+        return sellDate >= cellStart.getTime() && sellDate <= cellEnd.getTime();
+      });
 
-  // Find precalculated snapshot instantly (<300ms)
-  const activeSnapshot = useMemo<AnalyticsSnapshot | null>(() => {
-    if (!selectedCell) return null;
-    let list: AnalyticsSnapshot[] = [];
-    if (heatmapTimeframe === 'daily') list = dailyAnalytics;
-    else if (heatmapTimeframe === 'weekly') list = weeklyAnalytics;
-    else if (heatmapTimeframe === 'monthly') list = monthlyAnalytics;
-    else if (heatmapTimeframe === 'quarterly') list = quarterlyAnalytics;
-    else if (heatmapTimeframe === 'yearly') list = yearlyAnalytics;
+      const cellPnL = cellTrades.reduce((sum, t) => sum + t.netProfit, 0);
 
-    const snap = list.find(s => s.id === selectedCell.id);
-    if (snap) return snap;
+      return {
+        id: cellId,
+        label,
+        subLabel,
+        title,
+        pnl: cellPnL,
+        tradesCount: cellTrades.length
+      };
+    });
+  }, [realizedTrades, portfolioTrades, heatmapTimeframe, heatmapOffset]);
 
-    // Return empty default state if not found
+  // FIFO Trace Drawer related logs lookup
+  const traceDetails = useMemo(() => {
+    if (!selectedRealizedTrade) return null;
+    
+    const rt = realizedTrades.find(r => r.tradeId === selectedRealizedTrade.id);
+    if (!rt) return null;
+
+    const buyLots = rt.matchedBuyTradeIds.map(buyId => {
+      return portfolioTrades.find(pt => pt.tradeId === buyId || pt.tradeId === `${buyId}_buy`);
+    }).filter(Boolean) as PortfolioTrade[];
+
+    const sellLot = portfolioTrades.find(pt => pt.tradeId === rt.tradeId || pt.tradeId === `${rt.tradeId}_sell`);
+
     return {
-      id: selectedCell.id,
-      periodType: heatmapTimeframe,
-      date: selectedCell.id,
-      tradeCount: 0,
-      winningTrades: 0,
-      losingTrades: 0,
-      netPnL: 0,
-      grossProfit: 0,
-      grossLoss: 0,
-      winRate: 0,
-      profitFactor: 0,
-      averageRR: 0,
-      largestWinner: 0,
-      largestLoser: 0,
-      capitalUsed: 0,
-      returnPercentage: 0,
-      bestStrategy: 'N/A',
-      worstStrategy: 'N/A',
-      bestSymbol: 'N/A',
-      worstSymbol: 'N/A',
-      dayReviewScore: 100,
-      scoreBreakdown: {
-        discipline: 100,
-        riskManagement: 100,
-        execution: 100,
-        strategyAdherence: 100,
-        psychology: 100,
-        pnlQuality: 100,
-        summary: 'No trades logged.'
-      },
-      aiReview: {
-        whatWorked: 'No trades executed.',
-        whatFailed: 'No trades executed.',
-        bestSetup: 'N/A',
-        worstSetup: 'N/A',
-        psychologicalMistakes: 'None.',
-        improvementSuggestions: 'Add trades to generate reviews.',
-        riskSuggestions: 'Establish a systematic trading playbook.',
-        capitalSuggestions: 'Audit active capital efficiency.'
-      },
-      treasury: {
-        capitalUsed: 0,
-        brokerUsed: 'N/A',
-        bankSource: 'N/A',
-        accountSource: 'N/A',
-        capitalEfficiency: 0,
-        returnOnCapital: 0
-      }
+      realized: rt,
+      buyLots,
+      sellLot
     };
-  }, [selectedCell, dailyAnalytics, weeklyAnalytics, monthlyAnalytics, quarterlyAnalytics, yearlyAnalytics, heatmapTimeframe]);
+  }, [selectedRealizedTrade, realizedTrades, portfolioTrades]);
 
-  // Fetch related trades instantly via simple filter
-  const relatedTrades = useMemo<Trade[]>(() => {
+  // Cell Click Modal / Compare States
+  const [selectedCell, setSelectedCell] = useState<any | null>(null);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [activeModalTab, setActiveModalTab] = useState<'overview' | 'ledger'>('overview');
+
+  const cellTradesList = useMemo(() => {
     if (!selectedCell) return [];
+    
+    // Parse cell date bounds
+    let matches: Trade[] = [];
     if (heatmapTimeframe === 'daily') {
-      return allTrades.filter(t => t.date.startsWith(selectedCell.id));
-    }
-    if (heatmapTimeframe === 'weekly') {
-      return allTrades.filter(t => getWeekKey(new Date(t.date)) === selectedCell.id);
-    }
-    if (heatmapTimeframe === 'monthly') {
-      return allTrades.filter(t => t.date.startsWith(selectedCell.id));
-    }
-    if (heatmapTimeframe === 'quarterly') {
-      return allTrades.filter(t => {
-        const d = new Date(t.date);
-        const q = Math.floor(d.getMonth() / 3) + 1;
-        return `${d.getFullYear()}-Q${q}` === selectedCell.id;
+      matches = closedTrades.filter(t => t.date.startsWith(selectedCell.id));
+    } else if (heatmapTimeframe === 'monthly') {
+      matches = closedTrades.filter(t => t.date.startsWith(selectedCell.id));
+    } else if (heatmapTimeframe === 'yearly') {
+      matches = closedTrades.filter(t => t.date.startsWith(selectedCell.id));
+    } else {
+      // Find matching realized trades within this label's duration
+      matches = closedTrades.filter(t => {
+        const rt = realizedTrades.find(r => r.tradeId === t.id);
+        if (!rt) return false;
+        // In weekly / quarterly, we map cell id matching
+        if (heatmapTimeframe === 'weekly') {
+          const d = new Date(t.date);
+          const dNum = d.getUTCDay() || 7;
+          const weekD = new Date(d);
+          weekD.setUTCDate(d.getUTCDate() + 4 - dNum);
+          const yearStart = new Date(Date.UTC(weekD.getUTCFullYear(), 0, 1));
+          const weekNo = Math.ceil((((weekD.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
+          return `${weekD.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}` === selectedCell.id;
+        } else {
+          const d = new Date(t.date);
+          const q = Math.floor(d.getMonth() / 3) + 1;
+          return `${d.getFullYear()}-Q${q}` === selectedCell.id;
+        }
       });
     }
-    if (heatmapTimeframe === 'yearly') {
-      return allTrades.filter(t => t.date.startsWith(selectedCell.id));
-    }
-    return [];
-  }, [selectedCell, allTrades, heatmapTimeframe]);
-
-  // Comparison logic
-  const compareOptions = useMemo<AnalyticsSnapshot[]>(() => {
-    let list: AnalyticsSnapshot[] = [];
-    if (heatmapTimeframe === 'daily') list = dailyAnalytics;
-    else if (heatmapTimeframe === 'weekly') list = weeklyAnalytics;
-    else if (heatmapTimeframe === 'monthly') list = monthlyAnalytics;
-    else if (heatmapTimeframe === 'quarterly') list = quarterlyAnalytics;
-    else if (heatmapTimeframe === 'yearly') list = yearlyAnalytics;
-
-    return list.filter(s => s.id !== selectedCell?.id);
-  }, [heatmapTimeframe, selectedCell, dailyAnalytics, weeklyAnalytics, monthlyAnalytics, quarterlyAnalytics, yearlyAnalytics]);
-
-  const compareSnapshot = useMemo<AnalyticsSnapshot | null>(() => {
-    if (!comparePeriodId) return null;
-    let list: AnalyticsSnapshot[] = [];
-    if (heatmapTimeframe === 'daily') list = dailyAnalytics;
-    else if (heatmapTimeframe === 'weekly') list = weeklyAnalytics;
-    else if (heatmapTimeframe === 'monthly') list = monthlyAnalytics;
-    else if (heatmapTimeframe === 'quarterly') list = quarterlyAnalytics;
-    else if (heatmapTimeframe === 'yearly') list = yearlyAnalytics;
-
-    return list.find(s => s.id === comparePeriodId) || null;
-  }, [comparePeriodId, heatmapTimeframe, dailyAnalytics, weeklyAnalytics, monthlyAnalytics, quarterlyAnalytics, yearlyAnalytics]);
-
-  // Export reports trigger
-  const [printReportType, setPrintReportType] = useState<string>('');
-
-  const triggerPrint = (reportType: string) => {
-    setPrintReportType(reportType);
-    setTimeout(() => {
-      window.print();
-    }, 150);
-  };
-
-  const downloadCSV = () => {
-    if (relatedTrades.length === 0) return;
-    const headers = 'Date,Symbol,Side,Quantity,Entry Price,Exit Price,PnL,Setup,Emotion,Mistakes\n';
-    const rows = relatedTrades.map(t => 
-      `"${t.date}","${t.symbol}","${t.side}",${t.quantity},${t.entryPrice},${t.exitPrice || 0},${t.pnl || 0},"${t.setup}","${t.emotion || 'Disciplined'}","${(t.mistakes || []).join(';')}"`
-    ).join('\n');
-    
-    const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', `ZellaOS_${selectedCell?.id}_report.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // Recharts mini curve data for modal
-  const modalChartData = useMemo(() => {
-    return relatedTrades
-      .slice()
-      .reverse()
-      .reduce((acc: { name: string; pnl: number; cumulative: number }[], t, idx) => {
-        const prev = acc.length > 0 ? acc[acc.length - 1].cumulative : 0;
-        acc.push({
-          name: `Trade ${idx + 1}`,
-          pnl: t.pnl || 0,
-          cumulative: prev + (t.pnl || 0)
-        });
-        return acc;
-      }, []);
-  }, [relatedTrades]);
+    return matches;
+  }, [selectedCell, closedTrades, realizedTrades, heatmapTimeframe]);
 
   return (
-    <div className="space-y-6">
-      {/* Bento Top Header Cards */}
+    <div className="min-h-screen bg-[#0b0e11] text-[#d1d4dc] p-6 space-y-6">
+      
+      {/* 1. Header Toolbar Cockpit */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-[#2a2e39] pb-4 gap-4">
+        <div>
+          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-wider block">Real-time Portfolio System</span>
+          <h1 className="text-2xl font-extrabold text-white flex items-center gap-2">
+            ZellaOS Accounting Cockpit
+            <span className="bg-[#2a2e39] text-[#2962ff] text-[9px] uppercase px-1.5 py-0.5 rounded font-black">V4.0 FIFO</span>
+          </h1>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="flex bg-[#1e222d] border border-[#2a2e39] p-0.5 rounded-lg text-xs font-bold">
+            <button 
+              onClick={() => store.setSelectedBrokerId('all')} 
+              className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === 'all' ? 'bg-[#2962ff] text-white shadow-md' : 'text-[#787b86] hover:text-white'}`}
+            >
+              All Segments
+            </button>
+            {allBrokers.map(b => (
+              <button 
+                key={b.id}
+                onClick={() => store.setSelectedBrokerId(b.id)}
+                className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === b.id ? 'bg-[#2962ff] text-white shadow-md' : 'text-[#787b86] hover:text-[#d1d4dc]'}`}
+              >
+                {b.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Validation Warning Deck */}
+      {validationWarnings.length > 0 && (
+        <div className="bg-[#2d1b1c] border border-[#ef5350]/30 p-4 rounded-xl space-y-2">
+          <span className="text-[10px] font-bold text-[#ef5350] uppercase tracking-wider flex items-center gap-1.5">
+            <AlertTriangle className="w-4 h-4" />
+            Validation System Alerts ({validationWarnings.length})
+          </span>
+          <div className="max-h-[100px] overflow-y-auto space-y-1.5 text-xs text-[#f7a2a0]">
+            {validationWarnings.slice(0, 3).map((w, idx) => (
+              <p key={idx}>• [{w.type}] {w.symbol}: {w.description} ({w.date})</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 2. Top Metrics Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5 relative overflow-hidden">
+          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Portfolio Valuation</span>
+          <h3 className="text-xl font-extrabold text-white">₹{Math.round(portfolioTotalValue).toLocaleString('en-IN')}</h3>
+          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Liquid cash + Holdings</span>
+          <div className="absolute top-0 right-0 w-24 h-24 bg-[#2962ff]/5 rounded-full -mr-8 -mt-8 pointer-events-none" />
+        </div>
+
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Cash Reserves</span>
+          <h3 className="text-xl font-extrabold text-white">₹{Math.round(cashBalance).toLocaleString('en-IN')}</h3>
+          <span className="text-[9px] text-[#26a69a] font-semibold mt-1.5 block flex items-center gap-1">
+            <CheckCircle className="w-3 h-3" /> Ledger Cleared
+          </span>
+        </div>
+
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Holdings Value</span>
+          <h3 className="text-xl font-extrabold text-white">₹{Math.round(totalHoldingsValue).toLocaleString('en-IN')}</h3>
+          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Current assets valuation</span>
+        </div>
+
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Realized Net P&L</span>
+          <h3 className={`text-xl font-extrabold ${netRealizedPnL >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+            {netRealizedPnL >= 0 ? '+' : ''}₹{Math.round(netRealizedPnL).toLocaleString('en-IN')}
+          </h3>
+          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Closed trades net fees</span>
+        </div>
+
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Unrealized P&L</span>
+          <h3 className={`text-xl font-extrabold ${netUnrealizedPnL >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+            {netUnrealizedPnL >= 0 ? '+' : ''}₹{Math.round(netUnrealizedPnL).toLocaleString('en-IN')}
+          </h3>
+          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Floating returns P&L</span>
+        </div>
+
+      </div>
+
+      {/* 3. Main Chart and Statistics Block */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-gray-50 border border-gray-200/80 rounded-2xl p-6 flex flex-col justify-between h-[360px]">
-          <div className="flex justify-between items-start">
+        
+        {/* Equity Curve */}
+        <div className="lg:col-span-2 bg-[#131722] border border-[#2a2e39] rounded-xl p-5 flex flex-col justify-between h-[360px]">
+          <div className="flex justify-between items-center">
             <div>
-              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest block mb-1">Performance Curve</span>
-              <h2 className="text-3xl font-extrabold text-gray-800 tracking-tight">
-                {totalPnL >= 0 ? '+' : ''}₹{totalPnL.toLocaleString('en-IN')}
-              </h2>
-              <span className="text-xs font-semibold text-gray-400 mt-1 block">Cumulative Net Profit</span>
+              <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-1">Equity Growth timeline</span>
+              <span className="text-xs text-[#787b86]">Valuation tracking over time</span>
             </div>
-            
-            <div className="flex items-center gap-1.5 bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-lg border border-emerald-200/40 text-[10px] font-black uppercase">
+            <div className="flex items-center gap-1.5 bg-[#26a69a]/10 text-[#26a69a] px-2 py-1 rounded border border-[#26a69a]/20 text-[10px] font-black uppercase">
               <TrendingUp className="w-3.5 h-3.5" />
-              <span>{winRate.toFixed(1)}% Win Rate</span>
+              <span>{winRate.toFixed(1)}% win rate</span>
             </div>
           </div>
 
-          <div className="h-[210px] w-full mt-4">
+          <div className="h-[260px] w-full mt-4">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+              <AreaChart data={equityCurveData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                 <defs>
-                  <linearGradient id="colorPnL" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.25}/>
-                    <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
+                  <linearGradient id="equityGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#2962ff" stopOpacity={0.25}/>
+                    <stop offset="95%" stopColor="#2962ff" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="date" tick={{ fontSize: 9 }} stroke="#9ca3af" tickLine={false} axisLine={false} />
-                <YAxis tick={{ fontSize: 9 }} stroke="#9ca3af" tickLine={false} axisLine={false} />
+                <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#787b86' }} stroke="#2a2e39" tickLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: '#787b86' }} stroke="#2a2e39" tickLine={false} domain={['auto', 'auto']} />
                 <Tooltip 
-                  contentStyle={{ backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e5e7eb', fontSize: '11px', fontWeight: 'bold' }}
-                  formatter={(value: any) => [`₹${parseFloat(value).toLocaleString('en-IN')}`, 'Profit']}
+                  contentStyle={{ backgroundColor: '#1c2030', borderRadius: '8px', border: '1px solid #2a2e39', fontSize: '11px', color: '#d1d4dc' }}
+                  labelStyle={{ color: '#787b86', fontWeight: 'bold' }}
+                  formatter={(value: any) => [`₹${parseFloat(value).toLocaleString('en-IN')}`, 'Portfolio Value']}
                 />
-                <Area type="monotone" dataKey="cumulative" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#colorPnL)" />
+                <Area type="monotone" dataKey="value" stroke="#2962ff" strokeWidth={2.5} fillOpacity={1} fill="url(#equityGrad)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex justify-between items-center text-gray-400">
-              <span className="text-[10px] font-bold uppercase tracking-wider">Profit Factor</span>
-              <Activity className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div>
-              <div className="text-2xl font-extrabold text-gray-800">{profitFactor.toFixed(2)}</div>
-              <p className="text-[10px] text-gray-400 mt-1 font-semibold">Gross Profit / Gross Loss</p>
-            </div>
-          </div>
-
-          <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex justify-between items-center text-gray-400">
-              <span className="text-[10px] font-bold uppercase tracking-wider">Avg Winner</span>
-              <ArrowUpRight className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div>
-              <div className="text-2xl font-extrabold text-emerald-600">₹{Math.round(avgWinner).toLocaleString('en-IN')}</div>
-              <p className="text-[10px] text-gray-400 mt-1 font-semibold">Average winning trade</p>
-            </div>
-          </div>
-
-          <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex justify-between items-center text-gray-400">
-              <span className="text-[10px] font-bold uppercase tracking-wider">Avg Loser</span>
-              <ArrowDownRight className="w-4 h-4 text-red-600" />
-            </div>
-            <div>
-              <div className="text-2xl font-extrabold text-red-600">-₹{Math.round(avgLoser).toLocaleString('en-IN')}</div>
-              <p className="text-[10px] text-gray-400 mt-1 font-semibold">Average losing trade</p>
-            </div>
-          </div>
-
-          <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex justify-between items-center text-gray-400">
-              <span className="text-[10px] font-bold uppercase tracking-wider">Expectancy</span>
-              <BrainCircuit className="w-4 h-4 text-indigo-600" />
-            </div>
-            <div>
-              <div className="text-2xl font-extrabold text-gray-800">
-                {expectancy >= 0 ? '+' : ''}₹{Math.round(expectancy).toLocaleString('en-IN')}
-              </div>
-              <p className="text-[10px] text-gray-400 mt-1 font-semibold">Average net return per trade</p>
-            </div>
-          </div>
-
-          <div className="col-span-2 bg-emerald-600 text-white rounded-2xl p-5 flex flex-col justify-between">
-            <div className="flex justify-between items-center text-emerald-100">
-              <span className="text-[10px] font-bold uppercase tracking-wider">Active Capital</span>
-              <Wallet className="w-4 h-4 text-white" />
-            </div>
-            <div>
-              <div className="text-2xl font-extrabold text-white">₹{activeCapital.toLocaleString('en-IN')}</div>
-              <p className="text-[10px] text-emerald-100 mt-1 font-semibold">Allocated across brokers</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Heatmap Grid Calendar */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-gray-50 border border-gray-200/80 rounded-2xl p-6">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-6 border-b border-gray-200/50 pb-4">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-emerald-600 animate-pulse" />
-              <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider">Performance Heatmap</h3>
-            </div>
-            
-            <div className="flex items-center flex-wrap gap-2">
-              <div className="flex bg-gray-100 p-0.5 rounded-lg border border-gray-200 text-[10px] font-bold">
-                {(['daily', 'weekly', 'monthly', 'quarterly', 'yearly'] as const).map((tf) => (
-                  <button
-                    key={tf}
-                    onClick={() => {
-                      setHeatmapTimeframe(tf);
-                      setHeatmapOffset(0);
-                    }}
-                    className={`px-2.5 py-1 rounded-md transition-all uppercase ${
-                      heatmapTimeframe === tf ? 'bg-white text-emerald-700 shadow-xs' : 'text-gray-500 hover:text-gray-800'
-                    }`}
-                  >
-                    {tf}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setHeatmapOffset(prev => prev - 1)}
-                  className="p-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 transition-all shadow-xs"
-                  title="Shift backward"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setHeatmapOffset(0)}
-                  className="px-2 py-1 text-[9px] font-extrabold rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-500 transition-all shadow-xs"
-                >
-                  Reset
-                </button>
-                <button
-                  onClick={() => setHeatmapOffset(prev => prev + 1)}
-                  className="p-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 transition-all shadow-xs"
-                  title="Shift forward"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className={`grid ${getGridColsClass()} gap-3`}>
-            {calendarCells.map((cell) => {
-              const colorClass = getCellColor(cell);
-              return (
-                <div 
-                  key={cell.title + cell.label}
-                  onClick={() => {
-                    setSelectedCell(cell);
-                    setIsModalOpen(true);
-                    setActiveModalTab('overview');
-                    setComparePeriodId('');
-                  }}
-                  className={`heatmap-cell flex flex-col items-center justify-center p-2 rounded-xl cursor-pointer transition-all aspect-square min-h-[58px] ${colorClass}`}
-                  title={`${cell.title}: PnL ₹${cell.pnl.toLocaleString('en-IN')} (${cell.tradesCount} trades)`}
-                >
-                  <span className="text-[11px] font-black leading-none">
-                    {cell.label}
-                  </span>
-                  <span className="text-[8px] font-extrabold opacity-60 mt-1 uppercase leading-none tracking-wide text-center">
-                    {cell.subLabel}
-                  </span>
-                  {cell.tradesCount > 0 && (
-                    <span className="text-[8px] font-black mt-1 leading-none">
-                      {cell.pnl === 0 
-                        ? '₹0' 
-                        : (cell.pnl > 0 
-                            ? `+₹${Math.abs(cell.pnl) >= 1000 ? `${Math.round(cell.pnl/1000)}k` : cell.pnl}` 
-                            : `-₹${Math.abs(cell.pnl) >= 1000 ? `${Math.round(Math.abs(cell.pnl)/1000)}k` : Math.abs(cell.pnl)}`
-                          )
-                      }
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Goal widgets */}
-        <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-6 flex flex-col justify-between">
+        {/* Quant Performance stats */}
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5 flex flex-col justify-between">
           <div>
-            <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-4 flex items-center gap-2">
-              <Target className="w-4 h-4 text-emerald-600" />
-              Goal Target Checklist
-            </h3>
-            
-            <div className="space-y-4">
-              {goals.slice(0, 3).map((g) => {
-                const percent = Math.min(Math.round((g.currentValue / g.targetValue) * 100), 100);
-                return (
-                  <div key={g.id} className="space-y-1">
-                    <div className="flex justify-between text-xs font-medium text-gray-700">
-                      <span>{g.title}</span>
-                      <span className="font-bold text-gray-900">{percent}%</span>
-                    </div>
-                    <div className="w-full bg-gray-200 h-1.5 rounded-full overflow-hidden">
-                      <div 
-                        style={{ width: `${percent}%` }} 
-                        className="bg-emerald-500 h-full rounded-full transition-all duration-500"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="p-3 bg-emerald-50/50 rounded-xl border border-emerald-200/40 text-center mt-4">
-            <span className="text-[10px] font-bold text-emerald-800 uppercase flex items-center justify-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5" />
-              Consistency index at 85% this month
+            <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+              QUANTITATIVE PERFORMANCE METRICS
             </span>
-          </div>
-        </div>
-      </div>
-
-      {/* AI Coach insights & Recent activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-6 flex flex-col justify-between col-span-1">
-          <div>
-            <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-4 flex items-center gap-2">
-              <BrainCircuit className="w-4 h-4 text-emerald-600" />
-              AI Coach Insights
-            </h3>
-            
             <div className="space-y-4">
-              {aiInsights.slice(0, 2).map((insight) => (
-                <div key={insight.id} className="p-3 bg-white border border-gray-200/80 rounded-xl space-y-1">
-                  <div className="flex items-center justify-between text-xs font-bold text-gray-800">
-                    <span className="flex items-center gap-1 text-emerald-700 font-extrabold">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                      {insight.title}
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-gray-505 leading-relaxed font-semibold">{insight.description}</p>
-                </div>
-              ))}
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
+                <span className="text-[#787b86]">Annualized Returns (XIRR/CAGR)</span>
+                <span className={`font-black ${quantitativeMetrics.cagr >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                  {quantitativeMetrics.cagr.toFixed(2)}%
+                </span>
+              </div>
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
+                <span className="text-[#787b86]">Sharpe Ratio (Annualized)</span>
+                <span className="font-black text-white">{quantitativeMetrics.sharpe.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
+                <span className="text-[#787b86]">Sortino Ratio (Downside Return)</span>
+                <span className="font-black text-white">{quantitativeMetrics.sortino.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
+                <span className="text-[#787b86]">Max Drawdown (MDD Peak-to-Trough)</span>
+                <span className="font-black text-[#ef5350]">{quantitativeMetrics.maxDrawdown.toFixed(2)}%</span>
+              </div>
+              <div className="flex justify-between items-center text-sm font-semibold">
+                <span className="text-[#787b86]">Profit Factor (Gross gain/loss)</span>
+                <span className="font-black text-white">{profitFactor.toFixed(2)}</span>
+              </div>
             </div>
           </div>
-
-          <div className="text-center mt-4">
-            <span className="text-[10px] font-bold text-gray-400">Insights update daily based on rules audit.</span>
+          <div className="p-3 bg-[#1e222d] border border-[#2a2e39] rounded-lg mt-4 text-[10px] text-[#787b86] leading-relaxed">
+            Quant stats calculated chronologically from ledger open FIFO lots. Drawdown is monitored at daily snapshot levels.
           </div>
         </div>
 
-        <div className="lg:col-span-2 bg-gray-50 border border-gray-200/80 rounded-2xl p-6">
-          <h3 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-4">Recent Closed Positions</h3>
+      </div>
+
+      {/* 4. Active Holdings and Open Lots Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        {/* Holdings Table */}
+        <div className="lg:col-span-2 bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+            ACTIVE PORTFOLIO HOLDINGS
+          </span>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-gray-600">
+            <table className="w-full text-left text-xs font-semibold">
               <thead>
-                <tr className="border-b border-gray-200 text-gray-400 uppercase tracking-wider text-[9px] font-bold">
-                  <th className="py-2">Date</th>
-                  <th>Symbol</th>
-                  <th>Setup</th>
-                  <th>Side</th>
+                <tr className="text-[#787b86] border-b border-[#2a2e39] text-[9px] uppercase tracking-wider">
+                  <th className="py-2.5">Symbol</th>
                   <th>Quantity</th>
-                  <th className="text-right">PnL (₹)</th>
+                  <th>Avg Cost</th>
+                  <th>Invested</th>
+                  <th>Market Price</th>
+                  <th>Current Value</th>
+                  <th className="text-right">Unrealized P&L</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-                {closedTrades.slice(0, 4).map((t) => (
-                  <tr key={t.id} className="hover:bg-gray-100/50 transition-colors">
-                    <td className="py-3 text-gray-400">{new Date(t.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</td>
-                    <td className="font-extrabold text-gray-800">{t.symbol}</td>
-                    <td>{t.setup}</td>
-                    <td>
-                      <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                        t.side === 'BUY' ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-red-50 text-red-700 border-red-100'
-                      }`}>
-                        {t.side}
-                      </span>
-                    </td>
-                    <td className="font-bold">{t.quantity}</td>
-                    <td className={`text-right font-bold ${t.pnl !== null ? (t.pnl >= 0 ? 'text-emerald-600' : 'text-red-600') : ''}`}>
-                      {t.pnl !== null ? `${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toLocaleString('en-IN')}` : '-'}
+              <tbody className="divide-y divide-[#21262d]">
+                {portfolioHoldings.map((h) => (
+                  <tr key={h.symbol} className="hover:bg-[#1e222d] transition-colors font-bold text-white">
+                    <td className="py-3 font-extrabold text-[#2962ff]">{h.symbol}</td>
+                    <td>{h.remainingQuantity}</td>
+                    <td>₹{h.averageCost.toFixed(2)}</td>
+                    <td>₹{h.investedAmount.toLocaleString('en-IN')}</td>
+                    <td>₹{h.currentPrice.toFixed(2)}</td>
+                    <td>₹{h.currentValue.toLocaleString('en-IN')}</td>
+                    <td className={`text-right font-black ${h.unrealizedProfit >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                      {h.unrealizedProfit >= 0 ? '+' : ''}₹{Math.round(h.unrealizedProfit).toLocaleString('en-IN')} ({h.unrealizedPct.toFixed(1)}%)
                     </td>
                   </tr>
                 ))}
+                {portfolioHoldings.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="text-center py-6 text-[#787b86]">No active holdings in portfolio.</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
         </div>
+
+        {/* Open lots list */}
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+            OPEN FIFO PURCHASE LOTS
+          </span>
+          <div className="overflow-y-auto max-h-[220px] pr-1 space-y-2">
+            {store.fifoLots.map((lot) => (
+              <div key={lot.id} className="p-3 bg-[#1e222d] border border-[#2a2e39] rounded-lg text-xs space-y-1.5 font-bold">
+                <div className="flex justify-between items-center text-white">
+                  <span className="font-extrabold text-[#2962ff]">{lot.symbol}</span>
+                  <span className="text-[10px] bg-[#2a2e39] px-2 py-0.5 rounded text-[#787b86] uppercase font-black">{lot.segment.replace('EQUITY_', '')}</span>
+                </div>
+                <div className="flex justify-between items-center text-[#787b86] text-[10px]">
+                  <span>Qty: {lot.quantity} @ Price ₹{lot.price.toFixed(2)}</span>
+                  <span>Date: {lot.date}</span>
+                </div>
+              </div>
+            ))}
+            {store.fifoLots.length === 0 && (
+              <div className="text-center py-8 text-[#787b86] text-xs">No open buy lots found.</div>
+            )}
+          </div>
+        </div>
+
       </div>
 
-      {/* V3 HEATMAP REVIEW CENTER DIALOG */}
-      <Dialog.Root open={isModalOpen} onOpenChange={setIsModalOpen}>
+      {/* 5. Closed Ledger & Heatmap Calendar */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        {/* Closed Positions Audit Trail */}
+        <div className="lg:col-span-2 bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+            REALIZED TRADES AUDIT TRAIL LEDGER
+          </span>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs font-semibold">
+              <thead>
+                <tr className="text-[#787b86] border-b border-[#2a2e39] text-[9px] uppercase tracking-wider">
+                  <th className="py-2.5">Close Date</th>
+                  <th>Symbol</th>
+                  <th>Segment</th>
+                  <th>Quantity</th>
+                  <th>FIFO Cost</th>
+                  <th>Sell Value</th>
+                  <th>Total Fees</th>
+                  <th className="text-right">Net Profit</th>
+                  <th className="text-right py-2.5">Audit Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#21262d]">
+                {closedTrades.map((t) => {
+                  const rt = realizedTrades.find(r => r.tradeId === t.id);
+                  if (!rt) return null;
+                  return (
+                    <tr key={t.id} className="hover:bg-[#1e222d] transition-colors font-bold text-white">
+                      <td className="py-3 text-[#787b86]">{t.date}</td>
+                      <td className="font-extrabold">{t.symbol}</td>
+                      <td className="text-[10px] text-[#787b86] uppercase">{t.tags?.includes('OPTIONS') ? 'OPTIONS' : t.tags?.includes('FUTURES') ? 'FUTURES' : 'DELIVERY'}</td>
+                      <td>{t.quantity}</td>
+                      <td>₹{Math.round(rt.fifoCost).toLocaleString('en-IN')}</td>
+                      <td>₹{Math.round(rt.sellValue).toLocaleString('en-IN')}</td>
+                      <td className="text-[#ef5350]">₹{Math.round(rt.charges)}</td>
+                      <td className={`text-right font-black ${rt.netProfit >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                        {rt.netProfit >= 0 ? '+' : ''}₹{Math.round(rt.netProfit).toLocaleString('en-IN')}
+                      </td>
+                      <td className="text-right">
+                        <button 
+                          onClick={() => {
+                            setSelectedRealizedTrade(t);
+                            setIsTraceDrawerOpen(true);
+                          }}
+                          className="text-[#2962ff] hover:text-[#2962ff]/80 text-[10px] font-black uppercase flex items-center gap-1 justify-end ml-auto"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> Inspect Match
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {closedTrades.length === 0 && (
+                  <tr>
+                    <td colSpan={9} className="text-center py-6 text-[#787b86]">No closed realized trades.</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Heatmap Grid */}
+        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 border-b border-[#2a2e39] pb-3">
+            <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block">
+              PORTFOLIO CALENDAR HEATMAP
+            </span>
+            <div className="flex items-center gap-1.5">
+              <select 
+                className="bg-[#0b0e11] border border-[#2a2e39] rounded px-1.5 py-1 text-[9px] font-black uppercase text-[#787b86]"
+                value={heatmapTimeframe}
+                onChange={(e) => {
+                  setHeatmapTimeframe(e.target.value as any);
+                  setHeatmapOffset(0);
+                }}
+              >
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+              <div className="flex gap-1">
+                <button onClick={() => setHeatmapOffset(prev => prev - 1)} className="p-0.5 bg-[#0b0e11] border border-[#2a2e39] rounded hover:text-white"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                <button onClick={() => setHeatmapOffset(0)} className="text-[8px] font-extrabold uppercase px-1.5 bg-[#0b0e11] border border-[#2a2e39] rounded">Now</button>
+                <button onClick={() => setHeatmapOffset(prev => prev + 1)} className="p-0.5 bg-[#0b0e11] border border-[#2a2e39] rounded hover:text-white"><ChevronRight className="w-3.5 h-3.5" /></button>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5">
+            {calendarCells.map((cell) => {
+              let cellColor = 'bg-[#1a1e29] text-[#787b86]';
+              if (cell.tradesCount > 0) {
+                cellColor = cell.pnl >= 0
+                  ? (cell.pnl > 10000 ? 'bg-[#0f3e2e] text-[#26a69a] border border-[#26a69a]/30' : 'bg-[#183127] text-[#26a69a]/80')
+                  : (Math.abs(cell.pnl) > 10000 ? 'bg-[#4c191a] text-[#ef5350] border border-[#ef5350]/30' : 'bg-[#331c1c] text-[#ef5350]/80');
+              }
+              return (
+                <div 
+                  key={cell.id + cell.label}
+                  onClick={() => {
+                    if (cell.tradesCount > 0) {
+                      setSelectedCell(cell);
+                      setIsModalOpen(true);
+                      setActiveModalTab('overview');
+                    }
+                  }}
+                  className={`flex flex-col items-center justify-center p-1 rounded cursor-pointer transition-all aspect-square min-h-[44px] ${cellColor}`}
+                  title={`${cell.title}: ${cell.tradesCount} trades, PnL ₹${cell.pnl.toLocaleString('en-IN')}`}
+                >
+                  <span className="text-[10px] font-black">{cell.label}</span>
+                  <span className="text-[7px] font-bold opacity-60 mt-0.5">{cell.subLabel}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* AI Coach Card */}
+          <div className="bg-[#17202f] border border-[#1e2a3f] p-4 rounded-xl mt-4 space-y-2">
+            <span className="text-[9px] font-black text-[#2962ff] uppercase tracking-wider flex items-center gap-1.5">
+              <BrainCircuit className="w-4 h-4 animate-pulse" /> AI Coach Strategy Review
+            </span>
+            <p className="text-[11px] font-bold text-[#b2c8f8] leading-relaxed italic">
+              {aiInsights.length > 0 ? aiInsights[0].description : "Deploy capital into structured playbooks to trigger reviews."}
+            </p>
+          </div>
+        </div>
+
+      </div>
+
+      {/* 6. FIFO Trace Audit Drawer Overlay */}
+      <Dialog.Root open={isTraceDrawerOpen} onOpenChange={setIsTraceDrawerOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-black/45 backdrop-blur-sm z-40 animate-fade-in" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-4xl bg-white border border-gray-100 p-6 rounded-2xl z-40 shadow-2xl overflow-y-auto max-h-[92vh] outline-none animate-scale-up">
-            {selectedCell && activeSnapshot && (
+          <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50" />
+          <Dialog.Content className="fixed top-0 right-0 h-full w-full max-w-md bg-[#131722] border-l border-[#2a2e39] p-6 z-50 shadow-2xl overflow-y-auto outline-none text-[#d1d4dc] font-sans">
+            {traceDetails ? (
               <div className="space-y-6">
                 
                 {/* Header */}
-                <div className="flex justify-between items-start border-b border-gray-150 pb-4">
+                <div className="flex justify-between items-start border-b border-[#2a2e39] pb-4">
                   <div>
-                    <div className="flex items-center gap-3">
-                      <span className="text-[9px] font-black uppercase bg-emerald-600 text-white px-2 py-0.5 rounded shadow-xs tracking-wider">
-                        {heatmapTimeframe} review center
+                    <span className="text-[9px] font-black uppercase text-[#787b86] tracking-wider block">FIFO matching audit trail</span>
+                    <h3 className="text-xl font-extrabold text-white flex items-center gap-2 mt-1">
+                      {selectedRealizedTrade?.symbol}
+                      <span className={`text-xs px-2 py-0.5 rounded font-black ${traceDetails.realized.netProfit >= 0 ? 'bg-[#26a69a]/15 text-[#26a69a]' : 'bg-[#ef5350]/15 text-[#ef5350]'}`}>
+                        {traceDetails.realized.netProfit >= 0 ? '+' : ''}₹{Math.round(traceDetails.realized.netProfit).toLocaleString('en-IN')}
                       </span>
-                      <h3 className="text-xl font-black text-gray-800 leading-none">
-                        {selectedCell.title}
-                      </h3>
-                    </div>
-                    <p className="text-[10px] text-gray-450 mt-1.5 font-bold uppercase tracking-wider">
-                      Period Key: {selectedCell.id} • {relatedTrades.length} Trades paired
-                    </p>
+                    </h3>
                   </div>
-                  <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-650 p-1.5 hover:bg-gray-100/50 rounded-xl transition-colors">
+                  <button onClick={() => setIsTraceDrawerOpen(false)} className="text-[#787b86] hover:text-white p-1 hover:bg-[#1e222d] rounded-lg">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
-                {/* Glassmorphic Tabs Bar */}
-                <div className="flex bg-gray-50 border border-gray-200 p-1 rounded-xl gap-1 text-xs font-bold text-gray-500">
-                  <button 
-                    onClick={() => setActiveModalTab('overview')}
-                    className={`flex-1 py-2 text-center rounded-lg transition-all ${activeModalTab === 'overview' ? 'bg-white text-emerald-700 shadow-sm' : 'hover:bg-gray-100/60'}`}
-                  >
-                    Performance Overview
-                  </button>
-                  <button 
-                    onClick={() => setActiveModalTab('ledger')}
-                    className={`flex-1 py-2 text-center rounded-lg transition-all ${activeModalTab === 'ledger' ? 'bg-white text-emerald-700 shadow-sm' : 'hover:bg-gray-100/60'}`}
-                  >
-                    Trades Ledger ({relatedTrades.length})
-                  </button>
-                  <button 
-                    onClick={() => setActiveModalTab('treasury')}
-                    className={`flex-1 py-2 text-center rounded-lg transition-all ${activeModalTab === 'treasury' ? 'bg-white text-emerald-700 shadow-sm' : 'hover:bg-gray-100/60'}`}
-                  >
-                    Treasury & Efficiency
-                  </button>
-                  <button 
-                    onClick={() => setActiveModalTab('compare')}
-                    className={`flex-1 py-2 text-center rounded-lg transition-all ${activeModalTab === 'compare' ? 'bg-white text-emerald-700 shadow-sm' : 'hover:bg-gray-100/60'}`}
-                  >
-                    Period Comparison
-                  </button>
-                  <button 
-                    onClick={() => setActiveModalTab('export')}
-                    className={`flex-1 py-2 text-center rounded-lg transition-all ${activeModalTab === 'export' ? 'bg-white text-emerald-700 shadow-sm' : 'hover:bg-gray-100/60'}`}
-                  >
-                    Report Exports
+                {/* Core Trade Properties */}
+                <div className="grid grid-cols-2 gap-4 text-xs bg-[#1e222d] p-4 rounded-xl border border-[#2a2e39] font-bold">
+                  <div>
+                    <span className="text-[9px] text-[#787b86] uppercase block mb-0.5">Holding Period</span>
+                    <span className="text-white flex items-center gap-1 text-sm"><Clock className="w-3.5 h-3.5 text-[#2962ff]" /> {traceDetails.realized.holdingPeriod} days</span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] text-[#787b86] uppercase block mb-0.5">Tax Category</span>
+                    <span className="text-white flex items-center gap-1 text-sm"><Shield className="w-3.5 h-3.5 text-[#26a69a]" /> {traceDetails.realized.taxCategory}</span>
+                  </div>
+                </div>
+
+                {/* Matched Buy Lots */}
+                <div className="space-y-3">
+                  <span className="text-[10px] font-black text-[#787b86] uppercase tracking-wider block">Matched Purchase Lots (FIFO)</span>
+                  <div className="space-y-2.5">
+                    {traceDetails.buyLots.map((lot, idx) => (
+                      <div key={idx} className="p-3 bg-[#1e222d] border-l-2 border-[#2962ff] border-[#2a2e39] rounded-r-lg text-xs space-y-1.5 font-bold">
+                        <div className="flex justify-between items-center text-white">
+                          <span>Buy Lot #{idx + 1}</span>
+                          <span className="text-[#787b86] text-[10px]">{lot.tradeDate}</span>
+                        </div>
+                        <div className="flex justify-between text-[#787b86] text-[10px]">
+                          <span>Matched: {lot.quantity} shares</span>
+                          <span>Cost Basis: ₹{lot.price.toFixed(2)}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Charges & Taxes Breakdowns */}
+                <div className="space-y-3">
+                  <span className="text-[10px] font-black text-[#787b86] uppercase tracking-wider block">Brokerage & Taxes Audit</span>
+                  <div className="p-4 bg-[#1e222d] border border-[#2a2e39] rounded-xl text-xs font-semibold space-y-2.5">
+                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                      <span>Brokerage charges</span>
+                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.15).toFixed(2) : '0.00'}</span>
+                    </div>
+                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                      <span>Securities Transaction Tax (STT)</span>
+                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.55).toFixed(2) : '0.00'}</span>
+                    </div>
+                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                      <span>Goods and Services Tax (GST)</span>
+                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.12).toFixed(2) : '0.00'}</span>
+                    </div>
+                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                      <span>Exchange transaction fees</span>
+                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.08).toFixed(2) : '0.00'}</span>
+                    </div>
+                    <div className="flex justify-between border-[#2a2e39] text-[#787b86]">
+                      <span>Stamp duty / SEBI dues</span>
+                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.1).toFixed(2) : '0.00'}</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Audit Ledger Equation */}
+                <div className="p-4 bg-[#2962ff]/10 border border-[#2962ff]/20 rounded-xl text-xs font-bold space-y-2">
+                  <span className="text-[10px] uppercase text-[#2962ff] block">Ledger Matching Calculation</span>
+                  <div className="space-y-1 text-[#b2c8f8]">
+                    <div className="flex justify-between"><span>Sell Value</span><span>+₹{Math.round(traceDetails.realized.sellValue).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between"><span>FIFO Purchase Cost</span><span>-₹{Math.round(traceDetails.realized.fifoCost).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between"><span>Brokerage & Taxes</span><span>-₹{Math.round(traceDetails.realized.charges).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-white border-t border-[#2a2e39] pt-1.5 font-extrabold text-sm">
+                      <span>Realized Net Profit</span>
+                      <span className={traceDetails.realized.netProfit >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}>
+                        ₹{Math.round(traceDetails.realized.netProfit).toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            ) : (
+              <div className="text-center py-12 text-[#787b86]">Inspect realized trades audit calculations.</div>
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      {/* Heatmap Cell Review Modal */}
+      <Dialog.Root open={isModalOpen} onOpenChange={setIsModalOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 animate-fade-in" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl bg-[#131722] border border-[#2a2e39] p-6 rounded-xl z-50 shadow-2xl overflow-y-auto max-h-[85vh] outline-none text-[#d1d4dc] font-sans">
+            {selectedCell && (
+              <div className="space-y-4">
+                
+                <div className="flex justify-between items-start border-b border-[#2a2e39] pb-3">
+                  <div>
+                    <h3 className="text-lg font-extrabold text-white">{selectedCell.title} review</h3>
+                    <p className="text-[10px] text-[#787b86] uppercase font-bold mt-1">Period ID: {selectedCell.id} • {selectedCell.tradesCount} executions matched</p>
+                  </div>
+                  <button onClick={() => setIsModalOpen(false)} className="text-[#787b86] hover:text-white p-1 hover:bg-[#1e222d] rounded-lg">
+                    <X className="w-5 h-5" />
                   </button>
                 </div>
 
-                {/* Tabs Content */}
-                
-                {/* 1. OVERVIEW TAB */}
+                <div className="flex bg-[#1e222d] border border-[#2a2e39] p-0.5 rounded-lg text-xs font-bold text-[#787b86] mb-4">
+                  <button onClick={() => setActiveModalTab('overview')} className={`flex-1 py-1.5 text-center rounded-md ${activeModalTab === 'overview' ? 'bg-[#2962ff] text-white shadow' : 'hover:text-[#d1d4dc]'}`}>Overview</button>
+                  <button onClick={() => setActiveModalTab('ledger')} className={`flex-1 py-1.5 text-center rounded-md ${activeModalTab === 'ledger' ? 'bg-[#2962ff] text-white shadow' : 'hover:text-[#d1d4dc]'}`}>Ledger ({cellTradesList.length})</button>
+                </div>
+
                 {activeModalTab === 'overview' && (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-fade-in">
-                    
-                    {/* Performance metrics and chart */}
-                    <div className="md:col-span-2 space-y-6">
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-semibold">
-                        <div className="bg-gray-50/50 p-3 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Net PnL</span>
-                          <p className={`text-base font-black mt-1 ${activeSnapshot.netPnL >= 0 ? 'text-emerald-600' : 'text-red-650'}`}>
-                            {activeSnapshot.netPnL >= 0 ? '+' : ''}₹{activeSnapshot.netPnL.toLocaleString('en-IN')}
-                          </p>
-                        </div>
-                        <div className="bg-gray-50/50 p-3 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Win Rate</span>
-                          <p className="text-base font-black text-gray-800 mt-1">
-                            {activeSnapshot.winRate}%
-                          </p>
-                        </div>
-                        <div className="bg-gray-50/50 p-3 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Profit Factor</span>
-                          <p className="text-base font-black text-gray-800 mt-1">
-                            {activeSnapshot.profitFactor}
-                          </p>
-                        </div>
-                        <div className="bg-gray-50/50 p-3 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Avg RR</span>
-                          <p className="text-base font-black text-gray-800 mt-1">
-                            1:{activeSnapshot.averageRR}
-                          </p>
-                        </div>
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-2 gap-4 text-xs font-bold">
+                      <div className="bg-[#1e222d] p-3 rounded-lg border border-[#2a2e39]">
+                        <span className="text-[#787b86] block text-[9px] uppercase">Net PnL</span>
+                        <p className={`text-base font-extrabold mt-1 ${selectedCell.pnl >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                          {selectedCell.pnl >= 0 ? '+' : ''}₹{Math.round(selectedCell.pnl).toLocaleString('en-IN')}
+                        </p>
                       </div>
-
-                      {/* Cumulative curve chart */}
-                      <div className="bg-gray-50 border border-gray-200/60 p-4 rounded-2xl">
-                        <span className="text-[9px] font-bold text-gray-400 uppercase tracking-widest block mb-3">Period Equity Curve</span>
-                        <div className="h-44 w-full">
-                          <ResponsiveContainer width="100%" height="100%">
-                            <AreaChart data={modalChartData} margin={{ top: 5, right: 5, left: -25, bottom: 0 }}>
-                              <defs>
-                                <linearGradient id="modalPnL" x1="0" y1="0" x2="0" y2="1">
-                                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.2}/>
-                                  <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
-                                </linearGradient>
-                              </defs>
-                              <XAxis dataKey="name" tick={{ fontSize: 8 }} stroke="#9ca3af" tickLine={false} axisLine={false} />
-                              <YAxis tick={{ fontSize: 8 }} stroke="#9ca3af" tickLine={false} axisLine={false} />
-                              <Tooltip formatter={(v) => [`₹${v}`, 'PnL']} />
-                              <Area type="monotone" dataKey="cumulative" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#modalPnL)" />
-                            </AreaChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </div>
-
-                      {/* AI Review Engine Output */}
-                      <div className="bg-emerald-50/30 border border-emerald-200/50 p-5 rounded-2xl space-y-3">
-                        <div className="flex items-center gap-2 text-emerald-800 font-extrabold text-sm border-b border-emerald-250/20 pb-2">
-                          <BrainCircuit className="w-4.5 h-4.5 text-emerald-600 animate-pulse" />
-                          <span>AI Coach Review Engine</span>
-                        </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                          <div>
-                            <span className="font-bold text-gray-400 block uppercase text-[9px] mb-0.5">What Worked</span>
-                            <p className="text-gray-700 leading-relaxed font-semibold">{activeSnapshot.aiReview.whatWorked}</p>
-                          </div>
-                          <div>
-                            <span className="font-bold text-gray-400 block uppercase text-[9px] mb-0.5">What Failed</span>
-                            <p className="text-gray-700 leading-relaxed font-semibold">{activeSnapshot.aiReview.whatFailed}</p>
-                          </div>
-                          <div>
-                            <span className="font-bold text-gray-400 block uppercase text-[9px] mb-0.5">Best Setup</span>
-                            <p className="text-emerald-700 leading-relaxed font-black">✔ {activeSnapshot.aiReview.bestSetup}</p>
-                          </div>
-                          <div>
-                            <span className="font-bold text-gray-400 block uppercase text-[9px] mb-0.5">Worst Setup</span>
-                            <p className="text-red-700 leading-relaxed font-black">✘ {activeSnapshot.aiReview.worstSetup}</p>
-                          </div>
-                          <div className="col-span-1 md:col-span-2 border-t border-gray-150/40 pt-2 grid grid-cols-1 md:grid-cols-3 gap-3">
-                            <div>
-                              <span className="font-bold text-gray-400 block uppercase text-[9px] mb-0.5">Discipline & Mistakes</span>
-                              <p className="text-gray-650 font-semibold">{activeSnapshot.aiReview.psychologicalMistakes}</p>
-                            </div>
-                            <div>
-                              <span className="font-bold text-gray-400 block uppercase text-[9px] mb-0.5">Risk Suggestion</span>
-                              <p className="text-amber-705 font-bold">{activeSnapshot.aiReview.riskSuggestions}</p>
-                            </div>
-                            <div>
-                              <span className="font-bold text-gray-400 block uppercase text-[9px] mb-0.5">Capital Tip</span>
-                              <p className="text-indigo-705 font-bold">{activeSnapshot.aiReview.capitalSuggestions}</p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Proprietary Day Review Score card */}
-                    <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 space-y-4">
-                      <h4 className="font-extrabold text-[10px] tracking-wider uppercase text-gray-450 mb-1 flex items-center gap-1">
-                        <Award className="w-4 h-4 text-emerald-600" /> Proprietary Review Score
-                      </h4>
-                      <div className="text-center py-4 border-b border-gray-200/60">
-                        <div className="inline-block relative">
-                          <span className="text-5xl font-black text-emerald-650 tracking-tight">{activeSnapshot.dayReviewScore}</span>
-                          <span className="text-xs font-bold text-gray-400">/100</span>
-                        </div>
-                        <p className="text-[10px] text-gray-500 font-bold mt-2 uppercase tracking-wide">Consistency Rating</p>
-                      </div>
-
-                      <div className="space-y-3.5 text-xs font-semibold text-gray-700">
-                        <div className="space-y-1">
-                          <div className="flex justify-between">
-                            <span>Discipline</span>
-                            <span>{activeSnapshot.scoreBreakdown.discipline}/100</span>
-                          </div>
-                          <div className="w-full bg-gray-200 h-1 rounded-full overflow-hidden">
-                            <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${activeSnapshot.scoreBreakdown.discipline}%` }} />
-                          </div>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between">
-                            <span>Risk Management</span>
-                            <span>{activeSnapshot.scoreBreakdown.riskManagement}/100</span>
-                          </div>
-                          <div className="w-full bg-gray-200 h-1 rounded-full overflow-hidden">
-                            <div className="bg-amber-500 h-full rounded-full" style={{ width: `${activeSnapshot.scoreBreakdown.riskManagement}%` }} />
-                          </div>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between">
-                            <span>Execution</span>
-                            <span>{activeSnapshot.scoreBreakdown.execution}/100</span>
-                          </div>
-                          <div className="w-full bg-gray-200 h-1 rounded-full overflow-hidden">
-                            <div className="bg-indigo-500 h-full rounded-full" style={{ width: `${activeSnapshot.scoreBreakdown.execution}%` }} />
-                          </div>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between">
-                            <span>Strategy Adherence</span>
-                            <span>{activeSnapshot.scoreBreakdown.strategyAdherence}/100</span>
-                          </div>
-                          <div className="w-full bg-gray-200 h-1 rounded-full overflow-hidden">
-                            <div className="bg-teal-500 h-full rounded-full" style={{ width: `${activeSnapshot.scoreBreakdown.strategyAdherence}%` }} />
-                          </div>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between">
-                            <span>Psychology</span>
-                            <span>{activeSnapshot.scoreBreakdown.psychology}/100</span>
-                          </div>
-                          <div className="w-full bg-gray-200 h-1 rounded-full overflow-hidden">
-                            <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${activeSnapshot.scoreBreakdown.psychology}%` }} />
-                          </div>
-                        </div>
-                        <div className="space-y-1">
-                          <div className="flex justify-between">
-                            <span>PnL Quality</span>
-                            <span>{activeSnapshot.scoreBreakdown.pnlQuality}/100</span>
-                          </div>
-                          <div className="w-full bg-gray-200 h-1 rounded-full overflow-hidden">
-                            <div className="bg-emerald-600 h-full rounded-full" style={{ width: `${activeSnapshot.scoreBreakdown.pnlQuality}%` }} />
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-3 bg-white border border-gray-200 rounded-xl text-[10px] text-gray-500 italic leading-relaxed font-semibold">
-                        "{activeSnapshot.scoreBreakdown.summary}"
+                      <div className="bg-[#1e222d] p-3 rounded-lg border border-[#2a2e39]">
+                        <span className="text-[#787b86] block text-[9px] uppercase">Matched executions</span>
+                        <p className="text-base font-extrabold text-white mt-1">{selectedCell.tradesCount}</p>
                       </div>
                     </div>
                   </div>
                 )}
 
-                {/* 2. LEDGER TAB */}
                 {activeModalTab === 'ledger' && (
-                  <div className="space-y-4 animate-fade-in">
-                    <div className="flex justify-between items-center">
-                      <span className="text-[10px] font-black uppercase text-gray-400">Position ledger</span>
-                      <button onClick={downloadCSV} className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 bg-emerald-50 hover:bg-emerald-100/80 px-2.5 py-1.5 rounded-lg border border-emerald-100">
-                        <Download className="w-3 h-3" /> Export Ledger CSV
-                      </button>
-                    </div>
-
-                    <div className="overflow-x-auto border border-gray-150 rounded-2xl bg-white max-h-[350px]">
-                      <table className="w-full text-left text-xs font-semibold text-gray-700">
-                        <thead>
-                          <tr className="border-b border-gray-200 bg-gray-50 text-gray-400 uppercase tracking-wider text-[9px] font-black">
-                            <th className="py-2.5 px-3">Symbol</th>
-                            <th>Setup</th>
-                            <th>Side</th>
-                            <th>Quantity</th>
-                            <th>Capital Deployed</th>
-                            <th>Entry Price</th>
-                            <th>Exit Price</th>
-                            <th>PnL</th>
-                            <th className="px-3">Emotion</th>
+                  <div className="overflow-x-auto border border-[#2a2e39] rounded-lg max-h-[300px]">
+                    <table className="w-full text-left text-xs font-semibold">
+                      <thead>
+                        <tr className="bg-[#1e222d] border-b border-[#2a2e39] text-[#787b86] text-[9px] uppercase">
+                          <th className="py-2 px-3">Symbol</th>
+                          <th>Side</th>
+                          <th>Qty</th>
+                          <th>Entry Price</th>
+                          <th>Exit Price</th>
+                          <th className="text-right px-3">Realized P&L</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#21262d]">
+                        {cellTradesList.map(t => (
+                          <tr key={t.id} className="hover:bg-[#1e222d] text-white font-bold">
+                            <td className="py-2.5 px-3">{t.symbol}</td>
+                            <td>{t.side}</td>
+                            <td>{t.quantity}</td>
+                            <td>₹{t.entryPrice.toFixed(2)}</td>
+                            <td>₹{t.exitPrice.toFixed(2)}</td>
+                            <td className={`text-right px-3 ${t.pnl >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                              {t.pnl >= 0 ? '+' : ''}₹{Math.round(t.pnl).toLocaleString('en-IN')}
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100 font-bold">
-                          {relatedTrades.map((t) => (
-                            <tr 
-                              key={t.id} 
-                              onClick={() => {
-                                setSelectedLedgerTrade(t);
-                                setIsDetailOpen(true);
-                              }}
-                              className="hover:bg-gray-55/70 transition-colors cursor-pointer"
-                            >
-                              <td className="py-3 px-3 font-extrabold text-gray-800">{t.symbol}</td>
-                              <td className="text-emerald-700">{t.setup}</td>
-                              <td>
-                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
-                                  t.side === 'BUY' ? 'bg-emerald-50 text-emerald-755 border-emerald-100' : 'bg-red-50 text-red-755 border-red-100'
-                                }`}>
-                                  {t.side}
-                                </span>
-                              </td>
-                              <td>{t.quantity}</td>
-                              <td className="text-gray-900">₹{(t.quantity * t.entryPrice).toLocaleString('en-IN')}</td>
-                              <td>₹{t.entryPrice.toLocaleString('en-IN')}</td>
-                              <td>{t.exitPrice ? `₹${t.exitPrice.toLocaleString('en-IN')}` : '-'}</td>
-                              <td className={t.pnl !== null ? (t.pnl >= 0 ? 'text-emerald-600' : 'text-red-600') : ''}>
-                                {t.pnl !== null ? `${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toLocaleString('en-IN')}` : 'OPEN'}
-                              </td>
-                              <td className="px-3">
-                                <span className="bg-gray-100/80 border border-gray-200 text-[10px] text-gray-500 px-2 py-0.5 rounded-md">
-                                  {t.emotion || 'Disciplined'}
-                                </span>
-                              </td>
-                            </tr>
-                          ))}
-                          {relatedTrades.length === 0 && (
-                            <tr>
-                              <td colSpan={9} className="text-center py-8 text-gray-400">No trades executed in this period.</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3. TREASURY TAB */}
-                {activeModalTab === 'treasury' && (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fade-in">
-                    <div className="space-y-4">
-                      <h4 className="font-extrabold text-gray-700 uppercase text-[10px] tracking-wider flex items-center gap-1.5">
-                        <Wallet className="w-4 h-4 text-emerald-600 animate-pulse" />
-                        Allocated Capital Breakdown
-                      </h4>
-                      <div className="grid grid-cols-2 gap-4 text-xs font-semibold">
-                        <div className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Capital Used</span>
-                          <p className="text-lg font-black text-gray-800 mt-1">
-                            ₹{activeSnapshot.treasury.capitalUsed.toLocaleString('en-IN')}
-                          </p>
-                        </div>
-                        <div className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Return On Deployed</span>
-                          <p className={`text-lg font-black mt-1 ${activeSnapshot.treasury.returnOnCapital >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                            {activeSnapshot.treasury.returnOnCapital >= 0 ? '+' : ''}{activeSnapshot.treasury.returnOnCapital}%
-                          </p>
-                        </div>
-                        <div className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Capital Efficiency Index</span>
-                          <p className="text-lg font-black text-indigo-700 mt-1">
-                            {activeSnapshot.treasury.capitalEfficiency}%
-                          </p>
-                        </div>
-                        <div className="bg-gray-50/50 p-4 rounded-xl border border-gray-100">
-                          <span className="text-[9px] text-gray-400 uppercase font-bold">Primary Broker</span>
-                          <p className="text-lg font-black text-gray-800 mt-1">
-                            {activeSnapshot.treasury.brokerUsed}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="bg-gray-50 border border-gray-200/80 rounded-2xl p-5 space-y-4 text-xs font-semibold">
-                      <h4 className="font-extrabold text-[10px] tracking-wider uppercase text-gray-450 flex items-center gap-1.5">
-                        <Info className="w-4 h-4 text-emerald-600" /> Capital & Treasury Intelligence
-                      </h4>
-                      <div className="space-y-3 font-semibold text-gray-600">
-                        <div className="flex justify-between border-b border-gray-200/50 pb-2">
-                          <span>Bank Funding Source</span>
-                          <span className="text-gray-800 font-bold">{activeSnapshot.treasury.bankSource}</span>
-                        </div>
-                        <div className="flex justify-between border-b border-gray-200/50 pb-2">
-                          <span>Broker Accounts Used</span>
-                          <span className="text-gray-800 font-bold">{activeSnapshot.treasury.accountSource}</span>
-                        </div>
-                        <div className="flex justify-between border-b border-gray-200/50 pb-2">
-                          <span>Gross Capital Turnover</span>
-                          <span className="text-gray-800 font-bold">₹{(activeSnapshot.capitalUsed * 2).toLocaleString('en-IN')}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Efficiency Index Audit</span>
-                          <span className="text-emerald-605 font-bold">Optimal Allocation</span>
-                        </div>
-                      </div>
-                      <p className="text-[10px] text-gray-400 font-medium leading-relaxed bg-white border border-gray-150/60 p-2.5 rounded-xl">
-                        This index scores capital utility. Deploying too much capital into low-expectancy strategies reduces your efficiency index.
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* 4. COMPARISON TAB */}
-                {activeModalTab === 'compare' && (
-                  <div className="space-y-6 animate-fade-in">
-                    <div className="flex items-center gap-3 text-xs">
-                      <span className="font-bold text-gray-500 uppercase">Compare With:</span>
-                      <select 
-                        className="bg-gray-50 border border-gray-200 rounded-lg p-2 font-bold text-gray-700 outline-none focus:border-emerald-500"
-                        value={comparePeriodId}
-                        onChange={(e) => setComparePeriodId(e.target.value)}
-                      >
-                        <option value="">-- Select Period --</option>
-                        {compareOptions.map(opt => (
-                          <option key={opt.id} value={opt.id}>{opt.date} ({opt.tradeCount} trades)</option>
                         ))}
-                      </select>
-                    </div>
-
-                    {compareSnapshot ? (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        
-                        {/* Selected period stats */}
-                        <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5 space-y-4">
-                          <h4 className="font-black text-gray-700 text-xs uppercase border-b border-gray-200 pb-2 flex justify-between">
-                            <span>Current Period</span>
-                            <span className="text-gray-450">{activeSnapshot.date}</span>
-                          </h4>
-                          <div className="grid grid-cols-2 gap-3 text-xs font-bold text-gray-600">
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Net PnL</span>
-                              <p className={`text-base font-extrabold ${activeSnapshot.netPnL >= 0 ? 'text-emerald-600' : 'text-red-650'}`}>
-                                ₹{activeSnapshot.netPnL.toLocaleString('en-IN')}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Win Rate</span>
-                              <p className="text-base font-extrabold text-gray-800">{activeSnapshot.winRate}%</p>
-                            </div>
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Average RR</span>
-                              <p className="text-base font-extrabold text-gray-800">1:{activeSnapshot.averageRR}</p>
-                            </div>
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Best Setup</span>
-                              <p className="text-base font-extrabold text-emerald-700">{activeSnapshot.bestStrategy}</p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Compared period stats */}
-                        <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5 space-y-4">
-                          <h4 className="font-black text-gray-700 text-xs uppercase border-b border-gray-200 pb-2 flex justify-between">
-                            <span>Compared Period</span>
-                            <span className="text-gray-450">{compareSnapshot.date}</span>
-                          </h4>
-                          <div className="grid grid-cols-2 gap-3 text-xs font-bold text-gray-600">
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Net PnL</span>
-                              <p className={`text-base font-extrabold ${compareSnapshot.netPnL >= 0 ? 'text-emerald-600' : 'text-red-650'}`}>
-                                ₹{compareSnapshot.netPnL.toLocaleString('en-IN')}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Win Rate</span>
-                              <p className="text-base font-extrabold text-gray-800">{compareSnapshot.winRate}%</p>
-                            </div>
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Average RR</span>
-                              <p className="text-base font-extrabold text-gray-800">1:{compareSnapshot.averageRR}</p>
-                            </div>
-                            <div>
-                              <span className="text-[9px] text-gray-400 uppercase">Best Setup</span>
-                              <p className="text-base font-extrabold text-emerald-700">{compareSnapshot.bestStrategy}</p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Comparison delta delta card */}
-                        <div className="md:col-span-2 bg-emerald-50/20 border border-emerald-500/10 p-5 rounded-2xl space-y-4 text-xs font-bold text-gray-700">
-                          <h4 className="text-emerald-800 uppercase tracking-wider text-[10px] flex items-center gap-1">
-                            <TrendingUp className="w-4 h-4 text-emerald-600" /> Comparison Analytics Delta
-                          </h4>
-                          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                            <div className="bg-white p-3 border border-gray-150 rounded-xl">
-                              <span className="text-[9px] text-gray-400 uppercase">PnL Change</span>
-                              <p className={`text-base font-black mt-0.5 ${(activeSnapshot.netPnL - compareSnapshot.netPnL) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                                {(activeSnapshot.netPnL - compareSnapshot.netPnL) >= 0 ? '+' : ''}₹{(activeSnapshot.netPnL - compareSnapshot.netPnL).toLocaleString('en-IN')}
-                              </p>
-                            </div>
-                            <div className="bg-white p-3 border border-gray-150 rounded-xl">
-                              <span className="text-[9px] text-gray-400 uppercase">Win Rate Delta</span>
-                              <p className={`text-base font-black mt-0.5 ${(activeSnapshot.winRate - compareSnapshot.winRate) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                                {(activeSnapshot.winRate - compareSnapshot.winRate) >= 0 ? '+' : ''}{(activeSnapshot.winRate - compareSnapshot.winRate).toFixed(1)}%
-                              </p>
-                            </div>
-                            <div className="bg-white p-3 border border-gray-150 rounded-xl">
-                              <span className="text-[9px] text-gray-400 uppercase">Risk Change (Avg RR)</span>
-                              <p className={`text-base font-black mt-0.5 ${(activeSnapshot.averageRR - compareSnapshot.averageRR) >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
-                                {(activeSnapshot.averageRR - compareSnapshot.averageRR) >= 0 ? '+' : ''}{(activeSnapshot.averageRR - compareSnapshot.averageRR).toFixed(2)}
-                              </p>
-                            </div>
-                            <div className="bg-white p-3 border border-gray-150 rounded-xl">
-                              <span className="text-[9px] text-gray-400 uppercase">Strategy Shift</span>
-                              <p className="text-xs font-black text-gray-800 mt-1 truncate">
-                                {activeSnapshot.bestStrategy === compareSnapshot.bestStrategy ? 'Setup aligned' : 'Setups shifted'}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-
-                      </div>
-                    ) : (
-                      <div className="border border-gray-200 bg-gray-50 rounded-2xl flex flex-col items-center justify-center p-12 text-center text-gray-400 select-none">
-                        <TrendingUp className="w-12 h-12 text-gray-300 mb-2 animate-bounce" />
-                        <span className="text-xs font-bold text-gray-700">No Comparison Period Selected</span>
-                        <span className="text-[10px] text-gray-400 mt-0.5">Please select another review cell from the list above to calculate delta performance.</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* 5. EXPORTS TAB */}
-                {activeModalTab === 'export' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 animate-fade-in text-xs font-bold text-gray-700">
-                    
-                    <div className="bg-gray-55 border border-gray-200 p-5 rounded-2xl flex flex-col justify-between h-44">
-                      <div>
-                        <span className="text-[9px] text-gray-400 uppercase font-black tracking-wider block">Performance Report</span>
-                        <h4 className="text-sm font-black text-gray-800 mt-1">Full Performance PDF</h4>
-                        <p className="text-[10px] text-gray-450 font-semibold mt-1">Comprehensive breakdown of returns, PnL curve, and broker analytics.</p>
-                      </div>
-                      <button onClick={() => triggerPrint('performance')} className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl transition-all shadow-md">
-                        <Printer className="w-4 h-4" /> Print Performance PDF
-                      </button>
-                    </div>
-
-                    <div className="bg-gray-55 border border-gray-200 p-5 rounded-2xl flex flex-col justify-between h-44">
-                      <div>
-                        <span className="text-[9px] text-gray-400 uppercase font-black tracking-wider block">Monthly review report</span>
-                        <h4 className="text-sm font-black text-gray-800 mt-1">Monthly Review PDF</h4>
-                        <p className="text-[10px] text-gray-450 font-semibold mt-1">A detailed journal summary of positions, setups, and trades log.</p>
-                      </div>
-                      <button onClick={() => triggerPrint('monthly')} className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl transition-all shadow-md">
-                        <Printer className="w-4 h-4" /> Print Review PDF
-                      </button>
-                    </div>
-
-                    <div className="bg-gray-55 border border-gray-200 p-5 rounded-2xl flex flex-col justify-between h-44">
-                      <div>
-                        <span className="text-[9px] text-gray-400 uppercase font-black tracking-wider block">Strategy performance</span>
-                        <h4 className="text-sm font-black text-gray-800 mt-1">Strategy Report PDF</h4>
-                        <p className="text-[10px] text-gray-450 font-semibold mt-1">Rankings of setups, Win rates, and playbooks adherence audits.</p>
-                      </div>
-                      <button onClick={() => triggerPrint('strategy')} className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl transition-all shadow-md">
-                        <Printer className="w-4 h-4" /> Print Strategy PDF
-                      </button>
-                    </div>
-
-                    <div className="bg-gray-55 border border-gray-200 p-5 rounded-2xl flex flex-col justify-between h-44">
-                      <div>
-                        <span className="text-[9px] text-gray-400 uppercase font-black tracking-wider block">Psychological state</span>
-                        <h4 className="text-sm font-black text-gray-800 mt-1">Psychology Report PDF</h4>
-                        <p className="text-[10px] text-gray-450 font-semibold mt-1">Insights on emotions, mistakes logged, and consistency index.</p>
-                      </div>
-                      <button onClick={() => triggerPrint('psychology')} className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl transition-all shadow-md">
-                        <Printer className="w-4 h-4" /> Print Psychology PDF
-                      </button>
-                    </div>
-
-                    <div className="bg-gray-55 border border-gray-200 p-5 rounded-2xl flex flex-col justify-between h-44">
-                      <div>
-                        <span className="text-[9px] text-gray-400 uppercase font-black tracking-wider block">Capital & Treasury</span>
-                        <h4 className="text-sm font-black text-gray-800 mt-1">Capital Report PDF</h4>
-                        <p className="text-[10px] text-gray-450 font-semibold mt-1">Broker allocations ledger, bank sources, and ROC evaluations.</p>
-                      </div>
-                      <button onClick={() => triggerPrint('capital')} className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white py-2 rounded-xl transition-all shadow-md">
-                        <Printer className="w-4 h-4" /> Print Capital PDF
-                      </button>
-                    </div>
-
+                      </tbody>
+                    </table>
                   </div>
                 )}
 
@@ -1298,161 +859,6 @@ export default function DashboardView() {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
-
-      {/* Deep linked sub modal Dialog */}
-      <TradeDetailModal 
-        trade={selectedLedgerTrade}
-        isOpen={isDetailOpen}
-        onClose={() => {
-          setIsDetailOpen(false);
-          setSelectedLedgerTrade(null);
-        }}
-      />
-
-      {/* HIDDEN PRINT REPORT AREA */}
-      {selectedCell && activeSnapshot && printReportType && (
-        <div id="print-area" className="hidden print:block font-sans text-black">
-          <div className="border-b-2 border-black pb-4 mb-6">
-            <h1 className="text-2xl font-black uppercase">ZellaOS Trading Intelligence Report</h1>
-            <p className="text-xs text-gray-600 uppercase font-bold tracking-wider mt-1">
-              {printReportType} Report • Period: {selectedCell.title}
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-6 text-sm mb-6 font-semibold">
-            <div>
-              <p className="text-gray-500 uppercase text-[10px] font-bold">Date range</p>
-              <p className="text-base font-extrabold">{selectedCell.title}</p>
-            </div>
-            <div>
-              <p className="text-gray-500 uppercase text-[10px] font-bold">Total Trades Executed</p>
-              <p className="text-base font-extrabold">{activeSnapshot.tradeCount}</p>
-            </div>
-          </div>
-
-          <hr className="border-gray-200 mb-6" />
-
-          {/* Render customized print pages based on type */}
-          {printReportType === 'performance' && (
-            <div className="space-y-6">
-              <h2 className="text-lg font-black uppercase">1. Period Returns Breakdown</h2>
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500 uppercase">Net PnL</span>
-                  <span className="text-base font-extrabold">{activeSnapshot.netPnL >= 0 ? '+' : ''}₹{activeSnapshot.netPnL.toLocaleString('en-IN')}</span>
-                </div>
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500 uppercase">Win Rate</span>
-                  <span className="text-base font-extrabold">{activeSnapshot.winRate}%</span>
-                </div>
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500 uppercase">Profit Factor</span>
-                  <span className="text-base font-extrabold">{activeSnapshot.profitFactor}</span>
-                </div>
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500 uppercase">Average RR Ratio</span>
-                  <span className="text-base font-extrabold">1:{activeSnapshot.averageRR}</span>
-                </div>
-              </div>
-              <div className="mt-8 border border-gray-200 p-4 rounded text-xs space-y-2">
-                <h3 className="font-extrabold uppercase">AI Coach Performance Summary:</h3>
-                <p className="leading-relaxed text-gray-700">{activeSnapshot.aiReview.whatWorked}</p>
-                <p className="leading-relaxed text-gray-700">{activeSnapshot.aiReview.whatFailed}</p>
-              </div>
-            </div>
-          )}
-
-          {printReportType === 'monthly' && (
-            <div className="space-y-6">
-              <h2 className="text-lg font-black uppercase">1. Position Log ledger</h2>
-              <table className="w-full text-left text-xs font-semibold border border-gray-200 rounded">
-                <thead>
-                  <tr className="border-b border-gray-200 bg-gray-50 text-[10px] uppercase font-bold text-gray-500">
-                    <th className="p-2">Symbol</th>
-                    <th>Setup</th>
-                    <th>Side</th>
-                    <th>Quantity</th>
-                    <th>PnL</th>
-                    <th>Emotion</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {relatedTrades.map(t => (
-                    <tr key={t.id} className="border-b border-gray-100">
-                      <td className="p-2 font-bold">{t.symbol}</td>
-                      <td>{t.setup}</td>
-                      <td className="font-bold">{t.side}</td>
-                      <td>{t.quantity}</td>
-                      <td className="font-bold">₹{t.pnl || 0}</td>
-                      <td>{t.emotion || 'Disciplined'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {printReportType === 'strategy' && (
-            <div className="space-y-6 text-xs font-semibold">
-              <h2 className="text-lg font-black uppercase">1. Playbook strategy Performance</h2>
-              <div className="p-3 border border-gray-200 rounded space-y-2">
-                <p><strong>Primary Setup:</strong> {activeSnapshot.aiReview.bestSetup}</p>
-                <p><strong>Worst Setup:</strong> {activeSnapshot.aiReview.worstSetup}</p>
-                <p><strong>Strategy Adherence score:</strong> {activeSnapshot.scoreBreakdown.strategyAdherence}/100</p>
-              </div>
-              <div className="mt-4 p-4 bg-gray-50 rounded">
-                <h3 className="font-bold uppercase mb-2">Strategy Improvement Suggestions:</h3>
-                <p className="text-gray-700 font-medium leading-relaxed">{activeSnapshot.aiReview.improvementSuggestions}</p>
-              </div>
-            </div>
-          )}
-
-          {printReportType === 'psychology' && (
-            <div className="space-y-6 text-xs font-semibold">
-              <h2 className="text-lg font-black uppercase">1. Psychological Audit</h2>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500 uppercase">Self Discipline Index</span>
-                  <span className="text-base font-extrabold">{activeSnapshot.scoreBreakdown.discipline}/100</span>
-                </div>
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500 uppercase">Consistency Rating</span>
-                  <span className="text-base font-extrabold">{activeSnapshot.dayReviewScore}/100</span>
-                </div>
-              </div>
-              <div className="mt-4 p-4 bg-gray-50 rounded">
-                <h3 className="font-bold uppercase mb-2">Common Psychological Mistakes:</h3>
-                <p className="text-gray-700 font-medium leading-relaxed">{activeSnapshot.aiReview.psychologicalMistakes}</p>
-              </div>
-            </div>
-          )}
-
-          {printReportType === 'capital' && (
-            <div className="space-y-6 text-xs font-semibold">
-              <h2 className="text-lg font-black uppercase">1. Capital & Treasury audit</h2>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500">Capital Deployed</span>
-                  <span className="text-base font-extrabold">₹{activeSnapshot.treasury.capitalUsed.toLocaleString('en-IN')}</span>
-                </div>
-                <div className="p-3 border border-gray-200 rounded">
-                  <span className="font-bold block text-gray-500">Return On Capital</span>
-                  <span className="text-base font-extrabold">{activeSnapshot.treasury.returnOnCapital}%</span>
-                </div>
-              </div>
-              <div className="mt-4 p-3 border border-gray-200 rounded space-y-2">
-                <p><strong>Broker Deployed:</strong> {activeSnapshot.treasury.brokerUsed}</p>
-                <p><strong>Bank Funding Source:</strong> {activeSnapshot.treasury.bankSource}</p>
-                <p><strong>Capital Efficiency Index:</strong> {activeSnapshot.treasury.capitalEfficiency}%</p>
-              </div>
-            </div>
-          )}
-
-          <div className="mt-12 border-t border-gray-300 pt-4 text-center text-[10px] text-gray-500 font-bold uppercase">
-            ZellaOS Trading Operating System • SOC2 Secure Ledger Encryption Verified
-          </div>
-        </div>
-      )}
 
     </div>
   );

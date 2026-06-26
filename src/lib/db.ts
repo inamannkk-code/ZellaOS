@@ -274,11 +274,115 @@ async function ensurePostgresSchema(client: any): Promise<void> {
       trades_count INT DEFAULT 0,
       failed_rows INT DEFAULT 0,
       status VARCHAR(20) NOT NULL
+    );`,
+    // 13. portfolio_trades
+    `CREATE TABLE IF NOT EXISTS portfolio_trades (
+      trade_id VARCHAR(100) PRIMARY KEY,
+      order_id VARCHAR(100),
+      exchange_order_id VARCHAR(100),
+      symbol VARCHAR(50) NOT NULL,
+      isin VARCHAR(50),
+      exchange VARCHAR(50),
+      segment VARCHAR(50) NOT NULL,
+      product VARCHAR(50),
+      buy_sell VARCHAR(10) NOT NULL,
+      quantity INT NOT NULL,
+      price NUMERIC NOT NULL,
+      trade_date VARCHAR(50) NOT NULL,
+      trade_time VARCHAR(50),
+      brokerage NUMERIC DEFAULT 0,
+      stt NUMERIC DEFAULT 0,
+      gst NUMERIC DEFAULT 0,
+      exchange_charges NUMERIC DEFAULT 0,
+      sebi_charges NUMERIC DEFAULT 0,
+      stamp_duty NUMERIC DEFAULT 0,
+      net_amount NUMERIC NOT NULL,
+      settlement_number VARCHAR(100),
+      source_broker VARCHAR(50) NOT NULL,
+      import_batch_id VARCHAR(50),
+      notes TEXT,
+      emotion VARCHAR(50),
+      mistakes TEXT[],
+      lessons_learned TEXT
+    );`,
+    // 14. fifo_lots
+    `CREATE TABLE IF NOT EXISTS fifo_lots (
+      id VARCHAR(100) PRIMARY KEY,
+      symbol VARCHAR(50) NOT NULL,
+      quantity INT NOT NULL,
+      price NUMERIC NOT NULL,
+      date VARCHAR(50) NOT NULL,
+      time VARCHAR(50),
+      segment VARCHAR(50) NOT NULL,
+      source_trade_id VARCHAR(100) NOT NULL
+    );`,
+    // 15. portfolio_holdings
+    `CREATE TABLE IF NOT EXISTS portfolio_holdings (
+      symbol VARCHAR(50) PRIMARY KEY,
+      remaining_quantity INT NOT NULL,
+      fifo_cost NUMERIC NOT NULL,
+      average_cost NUMERIC NOT NULL,
+      invested_amount NUMERIC NOT NULL,
+      current_price NUMERIC NOT NULL,
+      current_value NUMERIC NOT NULL,
+      unrealized_profit NUMERIC NOT NULL,
+      unrealized_pct NUMERIC NOT NULL,
+      last_updated VARCHAR(50) NOT NULL
+    );`,
+    // 16. realized_trades
+    `CREATE TABLE IF NOT EXISTS realized_trades (
+      trade_id VARCHAR(100) PRIMARY KEY,
+      matched_buy_trade_ids TEXT[] NOT NULL,
+      fifo_cost NUMERIC NOT NULL,
+      sell_value NUMERIC NOT NULL,
+      gross_profit NUMERIC NOT NULL,
+      charges NUMERIC NOT NULL,
+      net_profit NUMERIC NOT NULL,
+      holding_period INT NOT NULL,
+      tax_category VARCHAR(50) NOT NULL
+    );`,
+    // 17. daily_portfolio_snapshots
+    `CREATE TABLE IF NOT EXISTS daily_portfolio_snapshots (
+      date VARCHAR(50) PRIMARY KEY,
+      portfolio_value NUMERIC NOT NULL,
+      invested_value NUMERIC NOT NULL,
+      cash NUMERIC NOT NULL,
+      realized_pnl NUMERIC NOT NULL,
+      unrealized_pnl NUMERIC NOT NULL,
+      total_pnl NUMERIC NOT NULL,
+      daily_return NUMERIC NOT NULL,
+      cumulative_return NUMERIC NOT NULL
+    );`,
+    // 18. corporate_actions
+    `CREATE TABLE IF NOT EXISTS corporate_actions (
+      id VARCHAR(100) PRIMARY KEY,
+      date VARCHAR(50) NOT NULL,
+      symbol VARCHAR(50) NOT NULL,
+      type VARCHAR(20) NOT NULL,
+      ratio NUMERIC,
+      cash_amount NUMERIC,
+      notes TEXT
     );`
   ];
 
   for (const q of queries) {
     await client.query(q);
+  }
+
+  // Alter existing table columns if they do not exist
+  const alterQueries = [
+    `ALTER TABLE portfolio_trades ADD COLUMN IF NOT EXISTS import_batch_id VARCHAR(50);`,
+    `ALTER TABLE portfolio_trades ADD COLUMN IF NOT EXISTS notes TEXT;`,
+    `ALTER TABLE portfolio_trades ADD COLUMN IF NOT EXISTS emotion VARCHAR(50);`,
+    `ALTER TABLE portfolio_trades ADD COLUMN IF NOT EXISTS mistakes TEXT[];`,
+    `ALTER TABLE portfolio_trades ADD COLUMN IF NOT EXISTS lessons_learned TEXT;`
+  ];
+  for (const aq of alterQueries) {
+    try {
+      await client.query(aq);
+    } catch (e) {
+      // safe skip
+    }
   }
 }
 
@@ -330,6 +434,14 @@ export async function getStoreData(): Promise<any | null> {
       const monthlyRes = await client.query('SELECT * FROM monthly_analytics');
       const quarterlyRes = await client.query('SELECT * FROM quarterly_analytics');
       const yearlyRes = await client.query('SELECT * FROM yearly_analytics');
+
+      // Fetch V4 Portfolio Accounting Engine Tables
+      const portfolioTradesRes = await client.query('SELECT * FROM portfolio_trades');
+      const fifoLotsRes = await client.query('SELECT * FROM fifo_lots');
+      const holdingsRes = await client.query('SELECT * FROM portfolio_holdings');
+      const realizedRes = await client.query('SELECT * FROM realized_trades');
+      const snapshotsRes = await client.query('SELECT * FROM daily_portfolio_snapshots');
+      const corpActionsRes = await client.query('SELECT * FROM corporate_actions');
 
       // If database has records, reconstruct the Zustand state structure
       if (brokersRes.rows.length > 0 || banksRes.rows.length > 0 || tradesRes.rows.length > 0) {
@@ -459,6 +571,94 @@ export async function getStoreData(): Promise<any | null> {
         const quarterlyAnalytics = quarterlyRes.rows.map(parseSnapshot);
         const yearlyAnalytics = yearlyRes.rows.map(parseSnapshot);
 
+        const portfolioTrades = portfolioTradesRes.rows.map((row: any) => ({
+          tradeId: row.trade_id,
+          orderId: row.order_id || undefined,
+          exchangeOrderId: row.exchange_order_id || undefined,
+          symbol: row.symbol,
+          isin: row.isin || undefined,
+          exchange: row.exchange || undefined,
+          segment: row.segment,
+          product: row.product || undefined,
+          buySell: row.buy_sell,
+          quantity: parseInt(row.quantity || 0),
+          price: parseFloat(row.price || 0),
+          tradeDate: row.trade_date,
+          tradeTime: row.trade_time || undefined,
+          brokerage: parseFloat(row.brokerage || 0),
+          stt: parseFloat(row.stt || 0),
+          gst: parseFloat(row.gst || 0),
+          exchangeCharges: parseFloat(row.exchange_charges || 0),
+          sebiCharges: parseFloat(row.sebi_charges || 0),
+          stampDuty: parseFloat(row.stamp_duty || 0),
+          netAmount: parseFloat(row.net_amount || 0),
+          settlementNumber: row.settlement_number || undefined,
+          sourceBroker: row.source_broker,
+          importBatchId: row.import_batch_id || undefined,
+          notes: row.notes || undefined,
+          emotion: row.emotion || undefined,
+          mistakes: row.mistakes || undefined,
+          lessonsLearned: row.lessons_learned || undefined
+        }));
+
+        const fifoLots = fifoLotsRes.rows.map((row: any) => ({
+          id: row.id,
+          symbol: row.symbol,
+          quantity: parseInt(row.quantity || 0),
+          price: parseFloat(row.price || 0),
+          date: row.date,
+          time: row.time || undefined,
+          segment: row.segment,
+          sourceTradeId: row.source_trade_id
+        }));
+
+        const portfolioHoldings = holdingsRes.rows.map((row: any) => ({
+          symbol: row.symbol,
+          remainingQuantity: parseInt(row.remaining_quantity || 0),
+          fifoCost: parseFloat(row.fifo_cost || 0),
+          averageCost: parseFloat(row.average_cost || 0),
+          investedAmount: parseFloat(row.invested_amount || 0),
+          currentPrice: parseFloat(row.current_price || 0),
+          currentValue: parseFloat(row.current_value || 0),
+          unrealizedProfit: parseFloat(row.unrealized_profit || 0),
+          unrealizedPct: parseFloat(row.unrealized_pct || 0),
+          lastUpdated: row.last_updated
+        }));
+
+        const realizedTrades = realizedRes.rows.map((row: any) => ({
+          tradeId: row.trade_id,
+          matchedBuyTradeIds: row.matched_buy_trade_ids || [],
+          fifoCost: parseFloat(row.fifo_cost || 0),
+          sellValue: parseFloat(row.sell_value || 0),
+          grossProfit: parseFloat(row.gross_profit || 0),
+          charges: parseFloat(row.charges || 0),
+          netProfit: parseFloat(row.net_profit || 0),
+          holdingPeriod: parseInt(row.holding_period || 0),
+          taxCategory: row.tax_category
+        }));
+
+        const dailySnapshots = snapshotsRes.rows.map((row: any) => ({
+          date: row.date,
+          portfolioValue: parseFloat(row.portfolio_value || 0),
+          investedValue: parseFloat(row.invested_value || 0),
+          cash: parseFloat(row.cash || 0),
+          realizedPnL: parseFloat(row.realized_pnl || 0),
+          unrealizedPnL: parseFloat(row.unrealized_pnl || 0),
+          totalPnL: parseFloat(row.total_pnl || 0),
+          dailyReturn: parseFloat(row.daily_return || 0),
+          cumulativeReturn: parseFloat(row.cumulative_return || 0)
+        }));
+
+        const corporateActions = corpActionsRes.rows.map((row: any) => ({
+          id: row.id,
+          date: row.date,
+          symbol: row.symbol,
+          type: row.type,
+          ratio: row.ratio ? parseFloat(row.ratio) : undefined,
+          cashAmount: row.cash_amount ? parseFloat(row.cash_amount) : undefined,
+          notes: row.notes || undefined
+        }));
+
         return {
           brokers,
           bankAccounts,
@@ -471,7 +671,13 @@ export async function getStoreData(): Promise<any | null> {
           weeklyAnalytics,
           monthlyAnalytics,
           quarterlyAnalytics,
-          yearlyAnalytics
+          yearlyAnalytics,
+          portfolioTrades,
+          fifoLots,
+          portfolioHoldings,
+          realizedTrades,
+          dailySnapshots,
+          corporateActions
         };
       }
     } catch (err) {
@@ -516,6 +722,12 @@ export async function saveStoreData(data: any): Promise<boolean> {
       await client.query('DELETE FROM trade_import_batches');
       await client.query('DELETE FROM uploaded_files');
       await client.query('DELETE FROM daily_analytics');
+      await client.query('DELETE FROM portfolio_trades');
+      await client.query('DELETE FROM fifo_lots');
+      await client.query('DELETE FROM portfolio_holdings');
+      await client.query('DELETE FROM realized_trades');
+      await client.query('DELETE FROM daily_portfolio_snapshots');
+      await client.query('DELETE FROM corporate_actions');
       await client.query('DELETE FROM weekly_analytics');
       await client.query('DELETE FROM monthly_analytics');
       await client.query('DELETE FROM quarterly_analytics');
@@ -668,6 +880,79 @@ export async function saveStoreData(data: any): Promise<boolean> {
       await insertSnapshot('monthly_analytics', data.monthlyAnalytics);
       await insertSnapshot('quarterly_analytics', data.quarterlyAnalytics);
       await insertSnapshot('yearly_analytics', data.yearlyAnalytics);
+
+      // Insert V4 Portfolio Trades
+      if (data.portfolioTrades && Array.isArray(data.portfolioTrades)) {
+        for (const pt of data.portfolioTrades) {
+          await client.query(
+            `INSERT INTO portfolio_trades (
+              trade_id, order_id, exchange_order_id, symbol, isin, exchange, segment, product, buy_sell,
+              quantity, price, trade_date, trade_time, brokerage, stt, gst, exchange_charges, sebi_charges, stamp_duty, net_amount, settlement_number, source_broker,
+              import_batch_id, notes, emotion, mistakes, lessons_learned
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)`,
+            [
+              pt.tradeId, pt.orderId || null, pt.exchangeOrderId || null, pt.symbol, pt.isin || null, pt.exchange || null, pt.segment, pt.product || null, pt.buySell,
+              pt.quantity, pt.price, pt.tradeDate, pt.tradeTime || null, pt.brokerage || 0, pt.stt || 0, pt.gst || 0, pt.exchangeCharges || 0, pt.sebiCharges || 0, pt.stampDuty || 0, pt.netAmount, pt.settlementNumber || null, pt.sourceBroker,
+              pt.importBatchId || null, pt.notes || null, pt.emotion || null, pt.mistakes || null, pt.lessonsLearned || null
+            ]
+          );
+        }
+      }
+
+      // Insert V4 FIFO Lots
+      if (data.fifoLots && Array.isArray(data.fifoLots)) {
+        for (const lot of data.fifoLots) {
+          await client.query(
+            `INSERT INTO fifo_lots (id, symbol, quantity, price, date, time, segment, source_trade_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [lot.id, lot.symbol, lot.quantity, lot.price, lot.date, lot.time || null, lot.segment, lot.sourceTradeId]
+          );
+        }
+      }
+
+      // Insert V4 Portfolio Holdings
+      if (data.portfolioHoldings && Array.isArray(data.portfolioHoldings)) {
+        for (const h of data.portfolioHoldings) {
+          await client.query(
+            `INSERT INTO portfolio_holdings (symbol, remaining_quantity, fifo_cost, average_cost, invested_amount, current_price, current_value, unrealized_profit, unrealized_pct, last_updated)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+            [h.symbol, h.remainingQuantity, h.fifoCost, h.averageCost, h.investedAmount, h.currentPrice, h.currentValue, h.unrealizedProfit, h.unrealizedPct, h.lastUpdated]
+          );
+        }
+      }
+
+      // Insert V4 Realized Trades
+      if (data.realizedTrades && Array.isArray(data.realizedTrades)) {
+        for (const rt of data.realizedTrades) {
+          await client.query(
+            `INSERT INTO realized_trades (trade_id, matched_buy_trade_ids, fifo_cost, sell_value, gross_profit, charges, net_profit, holding_period, tax_category)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [rt.tradeId, rt.matchedBuyTradeIds, rt.fifoCost, rt.sellValue, rt.grossProfit, rt.charges, rt.netProfit, rt.holdingPeriod, rt.taxCategory]
+          );
+        }
+      }
+
+      // Insert V4 Daily Portfolio Snapshots
+      if (data.dailySnapshots && Array.isArray(data.dailySnapshots)) {
+        for (const snap of data.dailySnapshots) {
+          await client.query(
+            `INSERT INTO daily_portfolio_snapshots (date, portfolio_value, invested_value, cash, realized_pnl, unrealized_pnl, total_pnl, daily_return, cumulative_return)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [snap.date, snap.portfolioValue, snap.investedValue, snap.cash, snap.realizedPnL, snap.unrealizedPnL, snap.totalPnL, snap.dailyReturn, snap.cumulativeReturn]
+          );
+        }
+      }
+
+      // Insert V4 Corporate Actions
+      if (data.corporateActions && Array.isArray(data.corporateActions)) {
+        for (const ca of data.corporateActions) {
+          await client.query(
+            `INSERT INTO corporate_actions (id, date, symbol, type, ratio, cash_amount, notes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+            [ca.id, ca.date, ca.symbol, ca.type, ca.ratio || null, ca.cashAmount || null, ca.notes || null]
+          );
+        }
+      }
 
       await client.query('COMMIT');
       return true;

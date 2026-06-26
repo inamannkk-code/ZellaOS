@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import * as XLSX from 'xlsx';
 import Papa from 'papaparse';
+import { runPortfolioAccounting } from '@/lib/portfolioEngine';
+import { getStoreData } from '@/lib/db';
+import { PortfolioTrade, Trade } from '@/lib/types';
 
 // Rules Engine mappings for standard columns to aliases
 const SCHEMA_FIELDS = {
@@ -17,80 +20,88 @@ const SCHEMA_FIELDS = {
     aliases: [
       'qty', 'qty.', 'quantity', 'trade quantity', 'executed quantity', 'filled quantity', 'net quantity',
       'shares', 'units', 'lots', 'lot size', 'volume', 'volume traded', 'buy quantity',
-      'sell quantity', 'traded quantity', 'QTY', 'qty', 'QUANTITY', 'qty. for quantity'
+      'sell quantity', 'traded quantity', 'QTY', 'qty', 'QUANTITY'
     ]
   },
   price: {
-    label: 'Entry Price',
+    label: 'Entry Price / Price',
     aliases: ['price', 'avg price', 'average price', 'execution price', 'trade price', 'fill price', 'rate', 'execution_price', 'entry price', 'entry_price', 'entry rate', 'buy price', 'buy_price']
   },
   exit_price: {
-    label: 'Exit Price',
+    label: 'Exit Price (Optional)',
     aliases: ['exit price', 'exit_price', 'exit rate', 'sell price', 'sell_price', 'close price', 'close_price', 'exit avg price', 'exit_avg_price']
   },
   trade_date: {
-    label: 'Trade Date / Time',
+    label: 'Trade Date',
     aliases: ['date', 'trade date', 'trade_date', 'execution date', 'trade time', 'trade_time', 'time', 'entry date', 'entry_date', 'date opened', 'date_opened', 'open date', 'open_date', 'date_time']
   },
   exit_date: {
-    label: 'Exit Date',
+    label: 'Exit Date (Optional)',
     aliases: ['exit date', 'exit_date', 'date closed', 'date_closed', 'close date', 'close_date', 'exit time', 'exit_time']
   },
-  pnl: {
-    label: 'PnL / Profit',
-    aliases: ['pnl', 'realized pnl', 'realised_pnl', 'realized_pnl', 'profit', 'loss', 'net profit', 'net_profit', 'gain', 'gain/loss', 'net_pnl', 'net p&l', 'realized profit', 'profit loss', 'profit/loss', 'p&l']
+  order_id: {
+    label: 'Order ID (Optional)',
+    aliases: ['order id', 'order_id', 'order number', 'order_no', 'orderno']
   },
-  setup: {
-    label: 'Strategy / Setup',
-    aliases: ['setup', 'strategy', 'playbook', 'strategy followed', 'reason', 'entry reason', 'setup name', 'strategy_focused', 'strategy_followed', 'reason for entry', 'reason_for_entry']
+  exchange_order_id: {
+    label: 'Exchange Order ID (Optional)',
+    aliases: ['exchange order id', 'exchange_order_id', 'exchange order no', 'exchange_order_number']
+  },
+  isin: {
+    label: 'ISIN (Optional)',
+    aliases: ['isin', 'isin code', 'isin_code']
+  },
+  exchange: {
+    label: 'Exchange (Optional)',
+    aliases: ['exchange', 'exch']
+  },
+  segment: {
+    label: 'Segment (Optional)',
+    aliases: ['segment', 'seg']
+  },
+  product: {
+    label: 'Product (Optional)',
+    aliases: ['product', 'prod', 'product type', 'product_type']
+  },
+  trade_time: {
+    label: 'Trade Time (Optional)',
+    aliases: ['time', 'trade time', 'trade_time', 'execution time']
   },
   brokerage: {
-    label: 'Brokerage / Fees',
-    aliases: ['brokerage', 'brokerage charges', 'charges', 'fees', 'fee', 'commission', 'commissions', 'exchange transaction charges', 'sebi', 'stt', 'gst', 'stamp duty']
+    label: 'Brokerage (Optional)',
+    aliases: ['brokerage', 'brokerage fee', 'brokerage fees', 'brokerage_charges', 'brokerage charges']
   },
-  stop_loss: {
-    label: 'Stop Loss',
-    aliases: ['stop loss', 'stop_loss', 'sl', 'stoploss', 'stoploss value', 'stoploss_value', 'trigger price', 'trigger_price']
+  stt: {
+    label: 'STT / CTT (Optional)',
+    aliases: ['stt', 'ctt', 'security transaction tax', 'securities transaction tax', 'stt charges', 'stt_charges']
   },
-  take_profit: {
-    label: 'Take Profit',
-    aliases: ['take profit', 'take_profit', 'tp', 'target', 'target price', 'target_price', 'limit price', 'limit_price']
+  gst: {
+    label: 'GST (Optional)',
+    aliases: ['gst', 'service tax', 'goods and services tax', 'gst charges', 'gst_charges']
   },
-  rr: {
-    label: 'Risk-Reward Ratio',
-    aliases: ['rr', 'r:r', 'risk reward', 'risk_reward', 'risk to reward', 'risk_to_reward_ratio']
+  exchange_charges: {
+    label: 'Exchange Charges (Optional)',
+    aliases: ['exchange charges', 'exchange transaction charges', 'exchange_charges', 'exch_charges', 'exchange fee', 'exchange fees']
   },
-  capital: {
-    label: 'Capital Deployed',
-    aliases: ['capital', 'margin', 'amount', 'funds', 'investment', 'capital deployed', 'margin utilized', 'balance', 'equity', 'value', 'traded capital', 'traded_capital']
+  sebi_charges: {
+    label: 'SEBI Charges (Optional)',
+    aliases: ['sebi', 'sebi charges', 'sebi_charges', 'sebi fee', 'sebi fees', 'sebi turnover fee', 'sebi turnover charges']
   },
-  broker: {
-    label: 'Execution Broker',
-    aliases: ['broker', 'platform', 'exchange', 'account', 'demat', 'demat provider', 'broker name', 'execution platform']
+  stamp_duty: {
+    label: 'Stamp Duty (Optional)',
+    aliases: ['stamp duty', 'stamp_duty', 'stamp charges', 'stamp_duty_charges']
+  },
+  settlement_number: {
+    label: 'Settlement Number (Optional)',
+    aliases: ['settlement number', 'settlement_no', 'settlement_number']
+  },
+  setup: {
+    label: 'Strategy / Setup (Optional)',
+    aliases: ['setup', 'strategy', 'playbook', 'strategy followed', 'reason', 'entry reason', 'setup name', 'strategy_focused', 'strategy_followed', 'reason for entry', 'reason_for_entry']
   },
   notes: {
-    label: 'Trade Notes',
+    label: 'Trade Notes (Optional)',
     aliases: ['notes', 'note', 'comment', 'comments', 'remarks', 'description', 'journal notes', 'trade log']
-  },
-  return_percentage: {
-    label: 'Return Percentage',
-    aliases: ['return percentage', 'return_percentage', 'return %', 'return percent', 'roi', 'yield']
-  },
-  holding_period: {
-    label: 'Holding Period',
-    aliases: ['holding period', 'holding_period', 'duration', 'days', 'time held', 'holding time']
-  },
-  analysis: {
-    label: 'Analysis',
-    aliases: ['analysis', 'trade analysis', 'trade_analysis', 'remarks', 'reasoning']
-  },
-  emotion: {
-    label: 'Emotion',
-    aliases: ['emotion', 'psychology', 'mindset', 'feeling']
-  },
-  chart_link: {
-    label: 'Chart Link',
-    aliases: ['chart link', 'chart_link', 'screenshot url', 'screenshot_url', 'chart', 'image link']
   }
 };
 
@@ -123,7 +134,6 @@ function stringSimilarity(s1: string, s2: string): number {
   const str2 = s2.toLowerCase().trim();
   if (str1 === str2) return 1.0;
 
-  // Exact word boundary matches (semantic similarity)
   const words1 = str1.split(/[^a-z0-9]+/);
   const words2 = str2.split(/[^a-z0-9]+/);
   const intersection = words1.filter(w => words2.includes(w));
@@ -131,26 +141,10 @@ function stringSimilarity(s1: string, s2: string): number {
   if (intersection.length > 0) {
     const isImportantKeyword = intersection.some(w => 
       [
-        // Quantity terms
         'qty', 'quantity', 'shares', 'units', 'lots', 'lot', 'size', 'volume', 'vol', 'contract', 'contracts',
-        // Symbol terms
-        'symbol', 'ticker', 'instrument', 'stock',
-        // Date terms
-        'date', 'time', 'entry', 'exit',
-        // Side terms
-        'side', 'action', 'buy', 'sell', 'direction',
-        // Price terms
-        'price', 'rate', 'execution', 'avg', 'average',
-        // PnL terms
-        'pnl', 'profit', 'loss', 'gain', 'realized', 'realised',
-        // Setup terms
-        'strategy', 'setup', 'playbook',
-        // Capital terms
-        'capital', 'margin', 'investment', 'amount',
-        // Broker terms
-        'broker', 'platform', 'exchange', 'demat',
-        // Notes terms
-        'notes', 'note', 'comment', 'comments', 'remarks'
+        'symbol', 'ticker', 'instrument', 'stock', 'date', 'time', 'entry', 'exit', 'side', 'action', 'buy', 'sell',
+        'price', 'rate', 'execution', 'avg', 'average', 'pnl', 'profit', 'loss', 'gain', 'realized', 'realised',
+        'brokerage', 'stt', 'gst', 'sebi', 'charges', 'fees'
       ].includes(w)
     );
     if (isImportantKeyword) {
@@ -158,12 +152,10 @@ function stringSimilarity(s1: string, s2: string): number {
     }
   }
 
-  // Substring matching (only if both are non-empty to prevent empty headers matching)
   if (str1.length > 0 && str2.length > 0 && (str1.includes(str2) || str2.includes(str1))) {
     return 0.85;
   }
 
-  // Levenshtein similarity fallback
   const longer = str1.length > str2.length ? str1 : str2;
   const shorter = str1.length > str2.length ? str2 : str1;
   const longerLength = longer.length;
@@ -174,7 +166,7 @@ function stringSimilarity(s1: string, s2: string): number {
   return levScore > 0.6 ? levScore : 0.0;
 }
 
-// AI Mapping engine with overrides (Greedy matching to prevent double-mapping columns)
+// AI Mapping engine with overrides
 function mapColumns(headers: string[], customMappings: Record<string, string> = {}): {
   mappings: Record<string, string>;
   confidenceScore: number;
@@ -185,14 +177,11 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
   const columnConfidence: Record<string, number> = {};
   const diagnostics: string[] = [];
   
-  // Weights representing core fields for confidence score
   const weights: Record<string, number> = {
-    symbol: 0.25,
-    side: 0.2,
-    quantity: 0.2,
-    trade_date: 0.15,
-    price: 0.1,
-    pnl: 0.1
+    symbol: 0.3,
+    side: 0.25,
+    quantity: 0.25,
+    trade_date: 0.2
   };
   
   let totalRequiredWeight = 0.0;
@@ -201,7 +190,7 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
   const mappedFields = new Set<string>();
   const mappedHeaders = new Set<string>();
 
-  // 1. Process custom overrides first (absolute priority)
+  // 1. Process custom overrides first
   Object.keys(SCHEMA_FIELDS).forEach(field => {
     const isRequired = weights[field] !== undefined;
     if (isRequired) {
@@ -223,7 +212,7 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
     }
   });
 
-  // 2. Generate mapping candidates for remaining unmapped fields and headers
+  // 2. Generate mapping candidates
   const candidates: { field: string; header: string; score: number }[] = [];
   Object.keys(SCHEMA_FIELDS).forEach(field => {
     if (mappedFields.has(field)) return;
@@ -235,23 +224,18 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
       const headerNorm = header.toLowerCase().trim();
       let score = 0.0;
 
-      // Exact match alias check
       if (info.aliases.includes(headerNorm)) {
         score = 1.0;
       } else {
-        // Fuzzy alias checks
         info.aliases.forEach(alias => {
           const sim = stringSimilarity(headerNorm, alias);
           if (sim > score) score = sim;
         });
       }
 
-      // Quantity safety override
       if (field === 'quantity' && score < 0.80) {
         const containsQtyWord = /qty|quantity|vol|share|unit|lot|size|contract/i.test(headerNorm);
-        if (containsQtyWord) {
-          score = Math.max(score, 0.85);
-        }
+        if (containsQtyWord) score = Math.max(score, 0.85);
       }
 
       if (score > 0) {
@@ -260,10 +244,9 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
     });
   });
 
-  // 3. Sort candidates by score descending
   candidates.sort((a, b) => b.score - a.score);
 
-  // 4. Greedy match remaining unmapped pairs
+  // 3. Greedy match
   candidates.forEach(c => {
     if (mappedFields.has(c.field) || mappedHeaders.has(c.header)) return;
 
@@ -279,16 +262,16 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
       if (isRequired) earnedRequiredWeight += weights[c.field];
       diagnostics.push(`Auto-mapped ${info.label} to "${c.header}" (${Math.round(c.score * 100)}% match).`);
     } else if (c.score >= 0.40) {
-      diagnostics.push(`Suggested ${info.label} to "${c.header}" (${Math.round(c.score * 100)}% match, check manual mapping).`);
+      diagnostics.push(`Suggested ${info.label} to "${c.header}" (${Math.round(c.score * 100)}% match).`);
     }
   });
 
-  // 5. Check unmapped required fields
+  // 4. Check unmapped required fields
   Object.keys(SCHEMA_FIELDS).forEach(field => {
     const isRequired = weights[field] !== undefined;
     if (isRequired && !mappedFields.has(field)) {
       columnConfidence[field] = 0;
-      diagnostics.push(`Required field ${SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS].label} is unmapped (no match found).`);
+      diagnostics.push(`Required field ${SCHEMA_FIELDS[field as keyof typeof SCHEMA_FIELDS].label} is unmapped.`);
     }
   });
 
@@ -302,7 +285,7 @@ function mapColumns(headers: string[], customMappings: Record<string, string> = 
   };
 }
 
-// Scans grid to locate the header row using count and score sums
+// Scans grid to locate the header row
 function detectHeaderRow(grid: any[][]): {
   headerRowIndex: number;
   headers: string[];
@@ -372,13 +355,13 @@ function detectHeaderRow(grid: any[][]): {
   };
 }
 
-// Parses string date formats
+// Parses dates flexibly
 function parseFlexibleDate(dateStr: string): string {
-  if (!dateStr) return new Date().toISOString();
+  if (!dateStr) return new Date().toISOString().split('T')[0];
   
   const parsed = new Date(dateStr);
   if (!isNaN(parsed.getTime())) {
-    return parsed.toISOString();
+    return parsed.toISOString().split('T')[0];
   }
 
   const clean = dateStr.replace(/[^0-9/:\-\s]/g, '').trim();
@@ -388,22 +371,18 @@ function parseFlexibleDate(dateStr: string): string {
     let month = parseInt(parts[1]) - 1;
     let year = parseInt(parts[2]);
     if (parts[2].length === 2) year += 2000;
-    
-    let hour = parts.length > 3 ? parseInt(parts[3]) : 9;
-    let min = parts.length > 4 ? parseInt(parts[4]) : 15;
-    let sec = parts.length > 5 ? parseInt(parts[5]) : 0;
 
-    const constructed = new Date(year, month, day, hour, min, sec);
+    const constructed = new Date(year, month, day);
     if (!isNaN(constructed.getTime())) {
-      return constructed.toISOString();
+      return constructed.toISOString().split('T')[0];
     }
   }
 
-  return new Date().toISOString();
+  return new Date().toISOString().split('T')[0];
 }
 
+// Detect Broker from file signature
 function detectBrokerFromGrid(grid: any[][], headers: string[]): { name: string; confidence: number } {
-  // Flatten first 100 rows into a string to search for signature keywords
   const cellStrings: string[] = [];
   const rowsToScan = Math.min(grid.length, 100);
   for (let r = 0; r < rowsToScan; r++) {
@@ -418,7 +397,6 @@ function detectBrokerFromGrid(grid: any[][], headers: string[]): { name: string;
 
   const fullText = cellStrings.join(' ');
 
-  // Define keyword-based brokers
   const brokerSignatures = [
     { name: 'Zerodha', keywords: ['zerodha', 'kite', 'console.zerodha', 'co-owner', 'isin'] },
     { name: 'Dhan', keywords: ['dhan', 'dhan.co', 'transaction_id', 'transaction id'] },
@@ -428,17 +406,9 @@ function detectBrokerFromGrid(grid: any[][], headers: string[]): { name: string;
     { name: '5Paisa', keywords: ['5paisa', '5 paisa'] },
     { name: 'ICICI Direct', keywords: ['icici direct', 'icicidirect', 'icici securities'] },
     { name: 'Kotak Securities', keywords: ['kotak securities', 'kotak cherry'] },
-    { name: 'Sharekhan', keywords: ['sharekhan'] },
-    { name: 'Motilal Oswal', keywords: ['motilal oswal', 'mosl'] },
-    { name: 'Fyers', keywords: ['fyers'] },
-    { name: 'Interactive Brokers', keywords: ['interactive brokers', 'ibkr', 'asset class', 'underlying', 'client account description'] },
-    { name: 'Binance', keywords: ['binance', 'usdt', 'bnb'] },
-    { name: 'TradeZella', keywords: ['tradezella', 'zella'] },
-    { name: 'TraderSync', keywords: ['tradersync'] },
-    { name: 'Edgewonk', keywords: ['edgewonk'] }
+    { name: 'Fyers', keywords: ['fyers'] }
   ];
 
-  // 1. Search for keyword signatures
   for (const sig of brokerSignatures) {
     for (const keyword of sig.keywords) {
       if (fullText.includes(keyword)) {
@@ -447,7 +417,6 @@ function detectBrokerFromGrid(grid: any[][], headers: string[]): { name: string;
     }
   }
 
-  // 2. Fallback to header matching analysis
   const headerText = headers.map(h => h.toLowerCase()).join(' ');
   if (headerText.includes('isin')) {
     return { name: 'Zerodha', confidence: 85 };
@@ -455,23 +424,102 @@ function detectBrokerFromGrid(grid: any[][], headers: string[]): { name: string;
   if (headerText.includes('transaction_id') || headerText.includes('transaction id')) {
     return { name: 'Dhan', confidence: 85 };
   }
-  if (headerText.includes('asset class') || headerText.includes('realized p/l')) {
-    return { name: 'Interactive Brokers', confidence: 90 };
-  }
-  if (headerText.includes('playbook') || headerText.includes('tradezella')) {
-    return { name: 'TradeZella', confidence: 85 };
-  }
-  if (headerText.includes('tradersync')) {
-    return { name: 'TraderSync', confidence: 85 };
-  }
-  if (headerText.includes('edgewonk')) {
-    return { name: 'Edgewonk', confidence: 85 };
-  }
 
   return { name: 'Custom Broker', confidence: 80 };
 }
 
-// POST handler
+// Inferences segment & product dynamically
+function inferSegmentAndProduct(
+  symbol: string,
+  productRaw: string | null,
+  segmentRaw: string | null
+): { segment: 'EQUITY_DELIVERY' | 'EQUITY_INTRADAY' | 'FUTURES' | 'OPTIONS' | 'CURRENCY' | 'COMMODITY'; product: string } {
+  const sym = symbol.toUpperCase();
+  const prod = (productRaw || '').toUpperCase();
+  const seg = (segmentRaw || '').toUpperCase();
+
+  let segment: 'EQUITY_DELIVERY' | 'EQUITY_INTRADAY' | 'FUTURES' | 'OPTIONS' | 'CURRENCY' | 'COMMODITY' = 'EQUITY_DELIVERY';
+  let product = productRaw || 'CNC';
+
+  const isOption = /\d{2}[A-Z]{3}\d+([C|P]E|[C|P])/i.test(sym) || 
+                   /\d+(CE|PE|CALL|PUT)/i.test(sym) || 
+                   seg.includes('OPT') || seg.includes('CE') || seg.includes('PE') ||
+                   prod.includes('OPT') || prod.includes('CE') || prod.includes('PE');
+                   
+  const isFuture = sym.endsWith('FUT') || seg.includes('FUT') || prod.includes('FUT');
+
+  if (isOption) {
+    segment = 'OPTIONS';
+    product = productRaw || 'NRML';
+  } else if (isFuture) {
+    segment = 'FUTURES';
+    product = productRaw || 'NRML';
+  } else if (prod.includes('MIS') || prod.includes('INTRADAY') || seg.includes('INTRADAY') || seg.includes('MIS')) {
+    segment = 'EQUITY_INTRADAY';
+    product = 'MIS';
+  } else {
+    segment = 'EQUITY_DELIVERY';
+    product = productRaw || 'CNC';
+  }
+
+  return { segment, product };
+}
+
+// Charges Calculator
+function calculateBrokerCharges(
+  buySell: 'BUY' | 'SELL',
+  qty: number,
+  price: number,
+  segment: 'EQUITY_DELIVERY' | 'EQUITY_INTRADAY' | 'FUTURES' | 'OPTIONS' | 'CURRENCY' | 'COMMODITY',
+  brokerName: string
+) {
+  const value = qty * price;
+  let brokerage = 0;
+  let stt = 0;
+  let exchangeCharges = 0;
+  let sebiCharges = 0;
+  let stampDuty = 0;
+
+  // Zerodha / general discount broker charges
+  if (segment === 'EQUITY_DELIVERY') {
+    brokerage = 0;
+    stt = value * 0.001; // 0.1%
+    exchangeCharges = value * 0.0000345;
+    sebiCharges = value * 0.000001;
+    stampDuty = buySell === 'BUY' ? value * 0.00015 : 0;
+  } else if (segment === 'EQUITY_INTRADAY') {
+    brokerage = Math.min(20, value * 0.0003); // 0.03% or ₹20
+    stt = buySell === 'SELL' ? value * 0.00025 : 0; // 0.025% on Sell
+    exchangeCharges = value * 0.0000345;
+    sebiCharges = value * 0.000001;
+    stampDuty = buySell === 'BUY' ? value * 0.00003 : 0;
+  } else if (segment === 'OPTIONS') {
+    brokerage = 20; // ₹20 flat
+    stt = buySell === 'SELL' ? value * 0.0005 : 0; // 0.05% on premium
+    exchangeCharges = value * 0.00053;
+    sebiCharges = value * 0.000001;
+    stampDuty = buySell === 'BUY' ? value * 0.00003 : 0;
+  } else if (segment === 'FUTURES') {
+    brokerage = Math.min(20, value * 0.0003);
+    stt = buySell === 'SELL' ? value * 0.0001 : 0; // 0.01% on Sell
+    exchangeCharges = value * 0.000019;
+    sebiCharges = value * 0.000001;
+    stampDuty = buySell === 'BUY' ? value * 0.00002 : 0;
+  }
+
+  const gst = (brokerage + exchangeCharges) * 0.18;
+
+  return {
+    brokerage: Math.round(brokerage * 100) / 100,
+    stt: Math.round(stt * 100) / 100,
+    gst: Math.round(gst * 100) / 100,
+    exchangeCharges: Math.round(exchangeCharges * 100) / 100,
+    sebiCharges: Math.round(sebiCharges * 100) / 100,
+    stampDuty: Math.round(stampDuty * 100) / 100
+  };
+}
+
+// POST endpoint
 export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
@@ -504,7 +552,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'The uploaded file is empty.' }, { status: 400 });
     }
 
-    // 1. Detect Header Row
+    // 1. Detect Header Row and Columns
     const headerResult = detectHeaderRow(rawGrid);
     if (headerResult.headerRowIndex === -1) {
       return NextResponse.json({ 
@@ -515,8 +563,6 @@ export async function POST(request: NextRequest) {
     }
 
     const detectedBroker = detectBrokerFromGrid(rawGrid, headerResult.headers);
-
-    // 2. Perform AI Column Mapping
     const mappingResult = mapColumns(headerResult.headers, customMappings);
     const mappings = mappingResult.mappings;
 
@@ -531,12 +577,12 @@ export async function POST(request: NextRequest) {
       }, { status: 200 });
     }
 
-    // 3. Extract Data Rows
-    const dataRecords: any[] = [];
+    // 2. Extract Data Rows and construct PortfolioTrade entries
+    const parsedPortfolioTrades: PortfolioTrade[] = [];
     const rawDataRows = rawGrid.slice(headerResult.headerRowIndex + 1);
+    const batchId = `import_batch_${Date.now()}`;
 
-    rawDataRows.forEach((row) => {
-      // Skip mostly empty / spacer rows
+    rawDataRows.forEach((row, rowIndex) => {
       const nonEmpties = row.filter(c => String(c).trim() !== '');
       if (nonEmpties.length < 2) return;
 
@@ -549,361 +595,240 @@ export async function POST(request: NextRequest) {
       };
 
       const rawSym = getVal('symbol');
-      if (!rawSym || String(rawSym).trim() === '') return; // Skip rows lacking ticker symbol
+      if (!rawSym || String(rawSym).trim() === '') return;
 
       const symbol = String(rawSym).toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
       const rawSide = String(getVal('side') || 'BUY').toUpperCase();
       const side: 'BUY' | 'SELL' = (rawSide.startsWith('S') || rawSide.includes('SELL')) ? 'SELL' : 'BUY';
       
-      let quantity = Math.abs(parseInt(String(getVal('quantity') || '0'))) || 0;
-      let price = getVal('price') !== null && String(getVal('price')).trim() !== '' ? parseFloat(String(getVal('price'))) : null;
-      let exit_price = getVal('exit_price') !== null && String(getVal('exit_price')).trim() !== '' ? parseFloat(String(getVal('exit_price'))) : null;
+      const quantity = Math.abs(parseInt(String(getVal('quantity') || '0'))) || 0;
+      const price = getVal('price') !== null && String(getVal('price')).trim() !== '' ? parseFloat(String(getVal('price'))) : 0;
+      const exit_price = getVal('exit_price') !== null && String(getVal('exit_price')).trim() !== '' ? parseFloat(String(getVal('exit_price'))) : null;
       
       const rawDate = getVal('trade_date');
-      const date = rawDate ? parseFlexibleDate(String(rawDate)) : new Date().toISOString();
-
+      const date = rawDate ? parseFlexibleDate(String(rawDate)) : new Date().toISOString().split('T')[0];
       const rawExitDate = getVal('exit_date');
-      const exit_date = rawExitDate ? parseFlexibleDate(String(rawExitDate)) : null;
+      const exit_date = rawExitDate ? parseFlexibleDate(String(rawExitDate)) : date;
 
-      const rawPnL = getVal('pnl');
-      let pnl = rawPnL !== null && String(rawPnL).trim() !== '' ? parseFloat(String(rawPnL)) : null;
+      const timeVal = getVal('trade_time') ? String(getVal('trade_time')).trim() : '09:15:00';
+      const orderId = getVal('order_id') ? String(getVal('order_id')).trim() : `ord_${Date.now()}_${rowIndex}`;
+      const exchangeOrderId = getVal('exchange_order_id') ? String(getVal('exchange_order_id')).trim() : undefined;
+      const isin = getVal('isin') ? String(getVal('isin')).trim() : undefined;
+      const exchange = getVal('exchange') ? String(getVal('exchange')).trim() : 'NSE';
+      const productRaw = getVal('product') ? String(getVal('product')).trim() : null;
+      const segmentRaw = getVal('segment') ? String(getVal('segment')).trim() : null;
+      const settlementNumber = getVal('settlement_number') ? String(getVal('settlement_number')).trim() : undefined;
 
-      const brokerage = parseFloat(String(getVal('brokerage') || '0')) || 0;
-      const setup = String(getVal('setup') || 'Statement Import').trim();
+      const setup = getVal('setup') ? String(getVal('setup')).trim() : 'Statement Import';
+      const notes = getVal('notes') ? String(getVal('notes')).trim() : '';
 
-      const sl = getVal('stop_loss') !== null && String(getVal('stop_loss')).trim() !== '' ? parseFloat(String(getVal('stop_loss'))) : null;
-      const tp = getVal('take_profit') !== null && String(getVal('take_profit')).trim() !== '' ? parseFloat(String(getVal('take_profit'))) : null;
-      const rr = getVal('rr') !== null && String(getVal('rr')).trim() !== '' ? parseFloat(String(getVal('rr'))) : 2.0;
+      // Infer segment
+      const { segment, product } = inferSegmentAndProduct(symbol, productRaw, segmentRaw);
 
-      const rawCapital = getVal('capital');
-      let capital = rawCapital !== null && String(rawCapital).trim() !== '' ? parseFloat(String(rawCapital)) : null;
+      // Charges extraction or auto-calculation
+      let brokerage = getVal('brokerage') !== null ? Math.abs(parseFloat(String(getVal('brokerage')))) || 0 : 0;
+      let stt = getVal('stt') !== null ? Math.abs(parseFloat(String(getVal('stt')))) || 0 : 0;
+      let gst = getVal('gst') !== null ? Math.abs(parseFloat(String(getVal('gst')))) || 0 : 0;
+      let exchangeCharges = getVal('exchange_charges') !== null ? Math.abs(parseFloat(String(getVal('exchange_charges')))) || 0 : 0;
+      let sebiCharges = getVal('sebi_charges') !== null ? Math.abs(parseFloat(String(getVal('sebi_charges')))) || 0 : 0;
+      let stampDuty = getVal('stamp_duty') !== null ? Math.abs(parseFloat(String(getVal('stamp_duty')))) || 0 : 0;
 
-      const rawBroker = getVal('broker');
-      const broker = rawBroker ? String(rawBroker).trim() : null;
+      const sumCharges = brokerage + stt + gst + exchangeCharges + sebiCharges + stampDuty;
 
-      const rawNotes = getVal('notes');
-      const notes = rawNotes ? String(rawNotes).trim() : null;
+      // Check if pre-paired trade in statement row
+      const isPrePaired = exit_price !== null && exit_price > 0;
 
-      // Extract V3 custom fields
-      const return_percentage = getVal('return_percentage') !== null && String(getVal('return_percentage')).trim() !== '' ? parseFloat(String(getVal('return_percentage')).replace(/%/g, '')) : null;
-      const holding_period = getVal('holding_period') !== null ? String(getVal('holding_period')).trim() : null;
-      const analysis = getVal('analysis') !== null ? String(getVal('analysis')).trim() : null;
-      const emotion = getVal('emotion') !== null ? String(getVal('emotion')).trim() : null;
-      const chart_link = getVal('chart_link') !== null ? String(getVal('chart_link')).trim() : null;
+      if (isPrePaired) {
+        // Pre-paired trade split into BUY and SELL executions
+        const exitPriceVal = exit_price!;
+        
+        // 1. Entry execution
+        const calcCharges1 = sumCharges === 0 ? calculateBrokerCharges('BUY', quantity, price, segment, detectedBroker.name) : {
+          brokerage: brokerage / 2, stt: stt / 2, gst: gst / 2, exchangeCharges: exchangeCharges / 2, sebiCharges: sebiCharges / 2, stampDuty: stampDuty / 2
+        };
+        const entryTrade: PortfolioTrade = {
+          tradeId: `pt_${Date.now()}_${rowIndex}_buy`,
+          orderId,
+          exchangeOrderId,
+          symbol,
+          isin,
+          exchange,
+          segment,
+          product,
+          buySell: side === 'BUY' ? 'BUY' : 'SELL', // Entry side
+          quantity,
+          price,
+          tradeDate: date,
+          tradeTime: '09:15:00',
+          ...calcCharges1,
+          netAmount: side === 'BUY' 
+            ? (quantity * price) + Object.values(calcCharges1).reduce((s, c) => s + c, 0)
+            : (quantity * price) - Object.values(calcCharges1).reduce((s, c) => s + c, 0),
+          settlementNumber,
+          sourceBroker: detectedBroker.name,
+          importBatchId: batchId,
+          notes: `${notes} (Imported Entry)`.trim(),
+          emotion: 'Disciplined',
+          mistakes: [],
+          lessonsLearned: ''
+        };
+        parsedPortfolioTrades.push(entryTrade);
 
-      // Robust fallback calculation for price/qty/exit_price from Capital & PnL
-      if (quantity === 0) {
-        if (capital && capital > 0) {
-          quantity = 1;
-          price = capital;
-          if (pnl !== null) {
-            exit_price = side === 'BUY' ? (price + pnl) : (price - pnl);
-          } else {
-            exit_price = price;
-          }
-        }
+        // 2. Exit execution
+        const calcCharges2 = sumCharges === 0 ? calculateBrokerCharges('SELL', quantity, exitPriceVal, segment, detectedBroker.name) : {
+          brokerage: brokerage / 2, stt: stt / 2, gst: gst / 2, exchangeCharges: exchangeCharges / 2, sebiCharges: sebiCharges / 2, stampDuty: stampDuty / 2
+        };
+        const exitTrade: PortfolioTrade = {
+          tradeId: `pt_${Date.now()}_${rowIndex}_sell`,
+          orderId: `${orderId}_exit`,
+          exchangeOrderId,
+          symbol,
+          isin,
+          exchange,
+          segment,
+          product,
+          buySell: side === 'BUY' ? 'SELL' : 'BUY', // Exit side
+          quantity,
+          price: exitPriceVal,
+          tradeDate: exit_date,
+          tradeTime: '15:15:00',
+          ...calcCharges2,
+          netAmount: side === 'BUY'
+            ? (quantity * exitPriceVal) - Object.values(calcCharges2).reduce((s, c) => s + c, 0)
+            : (quantity * exitPriceVal) + Object.values(calcCharges2).reduce((s, c) => s + c, 0),
+          settlementNumber,
+          sourceBroker: detectedBroker.name,
+          importBatchId: batchId,
+          notes: `${notes} (Imported Exit)`.trim(),
+          emotion: 'Disciplined',
+          mistakes: [],
+          lessonsLearned: ''
+        };
+        parsedPortfolioTrades.push(exitTrade);
+
       } else {
-        if (price === null && capital && capital > 0) {
-          price = capital / quantity;
-        }
+        // Single execution row
+        const calcCharges = sumCharges === 0 ? calculateBrokerCharges(side, quantity, price, segment, detectedBroker.name) : {
+          brokerage, stt, gst, exchangeCharges, sebiCharges, stampDuty
+        };
+        const portfolioTrade: PortfolioTrade = {
+          tradeId: `pt_${Date.now()}_${rowIndex}`,
+          orderId,
+          exchangeOrderId,
+          symbol,
+          isin,
+          exchange,
+          segment,
+          product,
+          buySell: side,
+          quantity,
+          price,
+          tradeDate: date,
+          tradeTime: timeVal,
+          ...calcCharges,
+          netAmount: side === 'BUY'
+            ? (quantity * price) + Object.values(calcCharges).reduce((s, c) => s + c, 0)
+            : (quantity * price) - Object.values(calcCharges).reduce((s, c) => s + c, 0),
+          settlementNumber,
+          sourceBroker: detectedBroker.name,
+          importBatchId: batchId,
+          notes: notes.trim() || undefined,
+          emotion: 'Disciplined',
+          mistakes: [],
+          lessonsLearned: ''
+        };
+        parsedPortfolioTrades.push(portfolioTrade);
       }
-
-      if (price !== null && exit_price === null && pnl !== null && quantity > 0) {
-        exit_price = side === 'BUY' ? price + (pnl / quantity) : price - (pnl / quantity);
-      }
-
-      dataRecords.push({
-        date,
-        symbol,
-        side,
-        quantity,
-        price,
-        exit_price,
-        exit_date,
-        pnl,
-        brokerage,
-        setup,
-        sl,
-        tp,
-        rr,
-        capital,
-        broker,
-        notes,
-        return_percentage,
-        holding_period,
-        analysis,
-        emotion,
-        chart_link
-      });
     });
 
-    if (dataRecords.length === 0) {
+    if (parsedPortfolioTrades.length === 0) {
       return NextResponse.json({ 
         success: false, 
-        diagnostics: 'We found the header row but could not extract any valid data rows. Check format.',
+        diagnostics: 'We found the header row but could not extract any valid trades. Check date format and quantity/price columns.',
         error: 'No data records found.' 
       }, { status: 200 });
     }
 
-    // 4. Determine if executions vs pre-paired trades
-    let isPrePaired = false;
-    if (mappings.exit_price && dataRecords.some(r => r.exit_price !== null)) {
-      isPrePaired = true;
-    } else if (mappings.pnl && dataRecords.some(r => r.pnl !== null)) {
-      // Check if opposing execution sides exist for the same symbol (implying raw logs)
-      const hasOppositeSides = dataRecords.some(r1 => {
-        if (r1.side === 'BUY') {
-          return dataRecords.some(r2 => r2.symbol === r1.symbol && r2.side === 'SELL');
-        }
-        return false;
-      });
-      isPrePaired = !hasOppositeSides;
+    // 3. Load database state and run Portfolio engine to generate preview simple trades
+    const storeData = await getStoreData();
+    const existingPortfolioTrades = storeData?.portfolioTrades || [];
+    const corporateActions = storeData?.corporateActions || [];
+    
+    // Combine existing trades with new parsed trades for simulation
+    const combinedTrades = [...existingPortfolioTrades, ...parsedPortfolioTrades];
+
+    const prices: Record<string, number> = {};
+    if (storeData?.portfolioHoldings) {
+      storeData.portfolioHoldings.forEach((h: any) => { prices[h.symbol] = h.currentPrice; });
     }
 
-    let finalTrades: any[] = [];
+    const results = runPortfolioAccounting(combinedTrades, corporateActions, prices, 500000);
 
-    if (isPrePaired) {
-      // Pre-paired rows: map directly to Zella trades
-      dataRecords.forEach((record) => {
-        const entPrice = record.price !== null ? record.price : 0;
-        const exPrice = record.exit_price !== null ? record.exit_price : 0;
-        const isClosed = exPrice > 0;
-        
-        let calculatedPnL = record.pnl;
-        if (calculatedPnL === null && isClosed) {
-          calculatedPnL = record.side === 'BUY' 
-            ? (exPrice - entPrice) * record.quantity 
-            : (entPrice - exPrice) * record.quantity;
-          calculatedPnL = calculatedPnL - record.brokerage;
-        } else if (!isClosed) {
-          calculatedPnL = null;
-        }
+    // 4. Map engine closed/open results back to preview simple Trade[] structures for UI
+    const previewSimpleTrades: Trade[] = [];
 
-        let customNotes = record.notes || '';
-        if (record.capital) {
-          customNotes = `Capital Deployed: ₹${record.capital.toLocaleString('en-IN')}. ${customNotes}`;
-        }
-        if (record.broker) {
-          customNotes = `Broker: ${record.broker}. ${customNotes}`;
-        }
-
-        finalTrades.push({
-          date: record.date,
-          symbol: record.symbol,
-          setup: record.setup,
-          side: record.side,
-          quantity: record.quantity,
-          entryPrice: entPrice,
-          exitPrice: exPrice,
-          pnl: calculatedPnL !== null ? Math.round(calculatedPnL * 100) / 100 : null,
-          rr: record.rr || 2.0,
-          status: isClosed ? 'CLOSED' : 'OPEN',
-          tags: ['Imported'],
-          notes: customNotes.trim() || `Imported pre-paired trade. Exit Date: ${record.exit_date ? new Date(record.exit_date).toLocaleDateString() : '-'}`,
-          emotion: record.emotion || 'Disciplined',
-          mistakes: [],
-          lessonsLearned: 'Universal statement import.',
-          returnPercentage: record.return_percentage !== null && record.return_percentage !== undefined ? record.return_percentage : undefined,
-          holdingPeriod: record.holding_period || undefined,
-          analysis: record.analysis || undefined,
-          chartLink: record.chart_link || undefined,
-          stoplossValue: record.sl !== null && record.sl !== undefined ? record.sl : undefined
+    // Map realized closed trades belonging to this imported batch
+    results.realizedTrades.forEach(rt => {
+      const sellTrade = parsedPortfolioTrades.find(t => t.tradeId === rt.tradeId);
+      if (sellTrade) {
+        previewSimpleTrades.push({
+          id: rt.tradeId,
+          date: sellTrade.tradeDate,
+          symbol: sellTrade.symbol,
+          setup: sellTrade.product || 'FIFO Match',
+          side: 'SELL',
+          quantity: sellTrade.quantity,
+          entryPrice: rt.fifoCost / sellTrade.quantity,
+          exitPrice: sellTrade.price,
+          pnl: rt.netProfit,
+          rr: 2.0,
+          brokerId: 'b1', // fallback
+          status: 'CLOSED',
+          tags: ['Imported', sellTrade.segment],
+          notes: sellTrade.notes || `FIFO Realized trade. Charges: ₹${rt.charges.toLocaleString('en-IN')}`,
+          emotion: sellTrade.emotion || 'Disciplined',
+          mistakes: sellTrade.mistakes || [],
+          lessonsLearned: sellTrade.lessonsLearned || `Holding period: ${rt.holdingPeriod} days. Tax Category: ${rt.taxCategory}`
         });
-      });
-    } else {
-      // Raw execution logs: run FIFO Matching Engine to pair them
-      const sorted = [...dataRecords].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      const groups: Record<string, typeof dataRecords> = {};
-      sorted.forEach(rec => {
-        if (!groups[rec.symbol]) groups[rec.symbol] = [];
-        groups[rec.symbol].push(rec);
-      });
+      }
+    });
 
-      Object.keys(groups).forEach(symbol => {
-        const symbolExecs = groups[symbol];
-        const buyQueue: { date: string; qty: number; price: number; fees: number; setup: string; notes?: string; broker?: string; capital?: number }[] = [];
-        const sellQueue: { date: string; qty: number; price: number; fees: number; setup: string; notes?: string; broker?: string; capital?: number }[] = [];
-
-        symbolExecs.forEach(exec => {
-          let remainingQty = exec.quantity;
-          const unitFees = exec.brokerage / exec.quantity;
-          const execPrice = exec.price !== null ? exec.price : 0;
-
-          if (exec.side === 'BUY') {
-            while (sellQueue.length > 0 && remainingQty > 0) {
-              const firstSell = sellQueue[0];
-              const matchedQty = Math.min(firstSell.qty, remainingQty);
-              const tradePnL = (firstSell.price - execPrice) * matchedQty - (unitFees * matchedQty) - (firstSell.fees * matchedQty);
-              
-              let customNotes = exec.notes || firstSell.notes || '';
-              if (exec.capital || firstSell.capital) {
-                const capVal = exec.capital || firstSell.capital;
-                customNotes = `Capital Deployed: ₹${capVal?.toLocaleString('en-IN')}. ${customNotes}`;
-              }
-              if (exec.broker || firstSell.broker) {
-                const brokerVal = exec.broker || firstSell.broker;
-                customNotes = `Broker: ${brokerVal}. ${customNotes}`;
-              }
-
-              finalTrades.push({
-                date: exec.date,
-                symbol: symbol,
-                setup: exec.setup !== 'Statement Import' ? exec.setup : firstSell.setup,
-                side: 'SELL', // Short position closed
-                quantity: matchedQty,
-                entryPrice: firstSell.price,
-                exitPrice: execPrice,
-                pnl: Math.round(tradePnL * 100) / 100,
-                rr: 2.0,
-                status: 'CLOSED',
-                tags: ['Imported'],
-                notes: `FIFO Paired Executions. BUY: ${new Date(exec.date).toLocaleString()}, SELL: ${new Date(firstSell.date).toLocaleString()}. ${customNotes}`.trim(),
-                emotion: 'Disciplined',
-                mistakes: [],
-                lessonsLearned: 'Imported executions.'
-              });
-
-              remainingQty -= matchedQty;
-              firstSell.qty -= matchedQty;
-              if (firstSell.qty <= 0) {
-                sellQueue.shift();
-              }
-            }
-
-            if (remainingQty > 0) {
-              buyQueue.push({
-                date: exec.date,
-                qty: remainingQty,
-                price: execPrice,
-                fees: unitFees,
-                setup: exec.setup,
-                notes: exec.notes || undefined,
-                broker: exec.broker || undefined,
-                capital: exec.capital || undefined
-              });
-            }
-          } else {
-            // SELL
-            while (buyQueue.length > 0 && remainingQty > 0) {
-              const firstBuy = buyQueue[0];
-              const matchedQty = Math.min(firstBuy.qty, remainingQty);
-              const tradePnL = (execPrice - firstBuy.price) * matchedQty - (unitFees * matchedQty) - (firstBuy.fees * matchedQty);
-
-              let customNotes = exec.notes || firstBuy.notes || '';
-              if (exec.capital || firstBuy.capital) {
-                const capVal = exec.capital || firstBuy.capital;
-                customNotes = `Capital Deployed: ₹${capVal?.toLocaleString('en-IN')}. ${customNotes}`;
-              }
-              if (exec.broker || firstBuy.broker) {
-                const brokerVal = exec.broker || firstBuy.broker;
-                customNotes = `Broker: ${brokerVal}. ${customNotes}`;
-              }
-
-              finalTrades.push({
-                date: firstBuy.date,
-                symbol: symbol,
-                setup: firstBuy.setup !== 'Statement Import' ? firstBuy.setup : exec.setup,
-                side: 'BUY', // Long position closed
-                quantity: matchedQty,
-                entryPrice: firstBuy.price,
-                exitPrice: execPrice,
-                pnl: Math.round(tradePnL * 100) / 100,
-                rr: 2.0,
-                status: 'CLOSED',
-                tags: ['Imported'],
-                notes: `FIFO Paired Executions. BUY: ${new Date(firstBuy.date).toLocaleString()}, SELL: ${new Date(exec.date).toLocaleString()}. ${customNotes}`.trim(),
-                emotion: 'Disciplined',
-                mistakes: [],
-                lessonsLearned: 'Imported executions.'
-              });
-
-              remainingQty -= matchedQty;
-              firstBuy.qty -= matchedQty;
-              if (firstBuy.qty <= 0) {
-                buyQueue.shift();
-              }
-            }
-
-            if (remainingQty > 0) {
-              sellQueue.push({
-                date: exec.date,
-                qty: remainingQty,
-                price: execPrice,
-                fees: unitFees,
-                setup: exec.setup,
-                notes: exec.notes || undefined,
-                broker: exec.broker || undefined,
-                capital: exec.capital || undefined
-              });
-            }
-          }
+    // Map open lots belonging to this imported batch
+    results.openLots.forEach(lot => {
+      const buyTrade = parsedPortfolioTrades.find(t => t.tradeId === lot.sourceTradeId);
+      if (buyTrade) {
+        previewSimpleTrades.push({
+          id: lot.id,
+          date: lot.date,
+          symbol: lot.symbol,
+          setup: 'Open Position',
+          side: 'BUY',
+          quantity: lot.quantity,
+          entryPrice: lot.price,
+          exitPrice: 0,
+          pnl: 0,
+          rr: 2.0,
+          brokerId: 'b1',
+          status: 'OPEN',
+          tags: ['Open Position', lot.segment],
+          notes: buyTrade.notes || `FIFO Open lot. Price: ₹${lot.price.toLocaleString('en-IN')}`,
+          emotion: buyTrade.emotion || 'Disciplined',
+          mistakes: buyTrade.mistakes || [],
+          lessonsLearned: buyTrade.lessonsLearned || ''
         });
+      }
+    });
 
-        // Leftover buys as OPEN trades
-        buyQueue.forEach(buy => {
-          let customNotes = buy.notes || '';
-          if (buy.capital) {
-            customNotes = `Capital Deployed: ₹${buy.capital.toLocaleString('en-IN')}. ${customNotes}`;
-          }
-          if (buy.broker) {
-            customNotes = `Broker: ${buy.broker}. ${customNotes}`;
-          }
-
-          finalTrades.push({
-            date: buy.date,
-            symbol: symbol,
-            setup: buy.setup,
-            side: 'BUY',
-            quantity: buy.qty,
-            entryPrice: buy.price,
-            exitPrice: null,
-            pnl: null,
-            rr: 2.0,
-            status: 'OPEN',
-            tags: ['Imported', 'Open Position'],
-            notes: `Open buy execution. ${customNotes}`.trim(),
-            emotion: 'Disciplined',
-            mistakes: [],
-            lessonsLearned: ''
-          });
-        });
-
-        // Leftover sells as OPEN trades
-        sellQueue.forEach(sell => {
-          let customNotes = sell.notes || '';
-          if (sell.capital) {
-            customNotes = `Capital Deployed: ₹${sell.capital.toLocaleString('en-IN')}. ${customNotes}`;
-          }
-          if (sell.broker) {
-            customNotes = `Broker: ${sell.broker}. ${customNotes}`;
-          }
-
-          finalTrades.push({
-            date: sell.date,
-            symbol: symbol,
-            setup: sell.setup,
-            side: 'SELL',
-            quantity: sell.qty,
-            entryPrice: sell.price,
-            exitPrice: null,
-            pnl: null,
-            rr: 2.0,
-            status: 'OPEN',
-            tags: ['Imported', 'Open Position'],
-            notes: `Open short execution. ${customNotes}`.trim(),
-            emotion: 'Disciplined',
-            mistakes: [],
-            lessonsLearned: ''
-          });
-        });
-      });
-    }
-
+    // Compile diagnostics
+    const warnTexts = results.warnings.filter(w => w.severity === 'WARNING').map(w => `${w.symbol}: ${w.description}`);
+    const engineDiags = warnTexts.length > 0 ? [`Matching warnings:`, ...warnTexts] : [];
+    
     const allDiagnose = [
       ...headerResult.diagnostics,
       ...mappingResult.diagnostics,
       `Detected Broker: ${detectedBroker.name} (${detectedBroker.confidence}% confidence)`,
-      `Successfully matched and created ${finalTrades.length} trades.`
+      `Extracted ${parsedPortfolioTrades.length} executions. Generated ${previewSimpleTrades.length} preview matched/open trades.`,
+      ...engineDiags
     ];
 
     return NextResponse.json({
@@ -915,12 +840,14 @@ export async function POST(request: NextRequest) {
       columnMappings: mappings,
       detectedColumns: headerResult.headers,
       mappedColumns: Object.keys(mappings).map(k => mappings[k]),
-      trades: finalTrades,
-      rawExecutionsCount: dataRecords.length,
+      trades: previewSimpleTrades,
+      portfolioTrades: parsedPortfolioTrades, // Include raw PortfolioTrade objects for store persistence
+      rawExecutionsCount: parsedPortfolioTrades.length,
       detectedBroker: detectedBroker.name,
       detectedBrokerConfidence: detectedBroker.confidence,
       rawGridPreview: rawGrid.slice(0, 20)
     });
+
   } catch (err: any) {
     console.error(err);
     return NextResponse.json({ 

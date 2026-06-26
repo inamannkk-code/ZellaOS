@@ -1,6 +1,7 @@
 import { create } from 'zustand';
-import { Broker, BankAccount, CapitalLedgerEntry, Trade, Playbook, Goal, NetWorthItem, AICoachInsight, FileVaultItem, ImportBatch, AnalyticsSnapshot, DayReviewScoreBreakdown, AIReviewEngineOutput, TreasuryIntegrationInfo } from './types';
+import { Broker, BankAccount, CapitalLedgerEntry, Trade, Playbook, Goal, NetWorthItem, AICoachInsight, FileVaultItem, ImportBatch, AnalyticsSnapshot, DayReviewScoreBreakdown, AIReviewEngineOutput, TreasuryIntegrationInfo, PortfolioTrade, FIFOLot, PortfolioHolding, RealizedTrade, DailyPortfolioSnapshot, CorporateAction, ValidationWarning } from './types';
 import { mockBrokers, mockBankAccounts, mockLedger, mockTrades, mockPlaybooks, mockGoals, mockNetWorth, mockAIInsights, mockVault } from './mockData';
+import { runPortfolioAccounting } from './portfolioEngine';
 
 function getWeekKey(date: Date) {
   const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
@@ -350,7 +351,14 @@ const syncState = async (state: any) => {
         weeklyAnalytics: state.weeklyAnalytics,
         monthlyAnalytics: state.monthlyAnalytics,
         quarterlyAnalytics: state.quarterlyAnalytics,
-        yearlyAnalytics: state.yearlyAnalytics
+        yearlyAnalytics: state.yearlyAnalytics,
+        portfolioTrades: state.portfolioTrades,
+        fifoLots: state.fifoLots,
+        portfolioHoldings: state.portfolioHoldings,
+        realizedTrades: state.realizedTrades,
+        dailySnapshots: state.dailySnapshots,
+        corporateActions: state.corporateActions,
+        validationWarnings: state.validationWarnings
       })
     });
   } catch (err) {
@@ -385,7 +393,14 @@ const syncMiddleware = (config: any) => (set: any, get: any, api: any) =>
           weeklyAnalytics: state.weeklyAnalytics,
           monthlyAnalytics: state.monthlyAnalytics,
           quarterlyAnalytics: state.quarterlyAnalytics,
-          yearlyAnalytics: state.yearlyAnalytics
+          yearlyAnalytics: state.yearlyAnalytics,
+          portfolioTrades: state.portfolioTrades,
+          fifoLots: state.fifoLots,
+          portfolioHoldings: state.portfolioHoldings,
+          realizedTrades: state.realizedTrades,
+          dailySnapshots: state.dailySnapshots,
+          corporateActions: state.corporateActions,
+          validationWarnings: state.validationWarnings
         };
         const currentDataStr = JSON.stringify(currentData);
         if (currentDataStr !== lastSyncedDataStr) {
@@ -415,6 +430,14 @@ interface ZellaState {
   monthlyAnalytics: AnalyticsSnapshot[];
   quarterlyAnalytics: AnalyticsSnapshot[];
   yearlyAnalytics: AnalyticsSnapshot[];
+
+  portfolioTrades: PortfolioTrade[];
+  fifoLots: FIFOLot[];
+  portfolioHoldings: PortfolioHolding[];
+  realizedTrades: RealizedTrade[];
+  dailySnapshots: DailyPortfolioSnapshot[];
+  corporateActions: CorporateAction[];
+  validationWarnings: ValidationWarning[];
   
   // Filters and active states
   selectedBrokerId: string; // 'all' or specific broker ID
@@ -430,8 +453,12 @@ interface ZellaState {
   addTrade: (trade: Omit<Trade, 'id'>) => void;
   updateTrade: (id: string, updates: Partial<Trade>) => void;
   importTrades: (newTrades: Omit<Trade, 'id'>[]) => void;
-  addImportBatch: (batch: ImportBatch, trades: Trade[]) => void;
+  addImportBatch: (batch: ImportBatch, trades: Trade[], portfolioTrades?: PortfolioTrade[]) => void;
   deleteImportBatch: (id: string) => void;
+  
+  addPortfolioTrade: (trade: PortfolioTrade) => void;
+  addCorporateAction: (action: CorporateAction) => void;
+  processPortfolioFIFO: () => void;
   
   addBroker: (broker: Omit<Broker, 'id' | 'currentCapital' | 'totalPnL' | 'winRate' | 'tradesCount' | 'drawdown'>) => void;
   addBankAccount: (account: Omit<BankAccount, 'id' | 'currentBalance'> & { initialBalance: number }) => void;
@@ -498,6 +525,13 @@ export const useStore = create<ZellaState>(
             aiInsights: json.data.aiInsights || mockAIInsights,
             vault: json.data.vault || mockVault,
             importBatches: json.data.importBatches || [],
+            portfolioTrades: json.data.portfolioTrades || [],
+            fifoLots: json.data.fifoLots || [],
+            portfolioHoldings: json.data.portfolioHoldings || [],
+            realizedTrades: json.data.realizedTrades || [],
+            dailySnapshots: json.data.dailySnapshots || [],
+            corporateActions: json.data.corporateActions || [],
+            validationWarnings: json.data.validationWarnings || [],
             ...snaps
           };
           lastSyncedDataStr = JSON.stringify(currentData);
@@ -520,6 +554,13 @@ export const useStore = create<ZellaState>(
             aiInsights: state.aiInsights,
             vault: state.vault,
             importBatches: state.importBatches,
+            portfolioTrades: state.portfolioTrades || [],
+            fifoLots: state.fifoLots || [],
+            portfolioHoldings: state.portfolioHoldings || [],
+            realizedTrades: state.realizedTrades || [],
+            dailySnapshots: state.dailySnapshots || [],
+            corporateActions: state.corporateActions || [],
+            validationWarnings: state.validationWarnings || [],
             dailyAnalytics: snaps.dailyAnalytics,
             weeklyAnalytics: snaps.weeklyAnalytics,
             monthlyAnalytics: snaps.monthlyAnalytics,
@@ -552,6 +593,14 @@ export const useStore = create<ZellaState>(
   quarterlyAnalytics: [],
   yearlyAnalytics: [],
   
+  portfolioTrades: [],
+  fifoLots: [],
+  portfolioHoldings: [],
+  realizedTrades: [],
+  dailySnapshots: [],
+  corporateActions: [],
+  validationWarnings: [],
+  
   isLoggedIn: false,
   login: (userId: string, pass: string) => {
     const isCorrect = (userId === 'inamul' || userId === 'inamannkk@gmail.com') && pass === 'zella2026';
@@ -571,305 +620,137 @@ export const useStore = create<ZellaState>(
   setCommandCenterOpen: (open: boolean) => set({ commandCenterOpen: open }),
   
   addTrade: (tradeData: Omit<Trade, 'id'>) => {
-    const newTrade: Trade = {
-      ...tradeData,
-      id: `t_${Date.now()}`
-    };
-    
     set((state: ZellaState) => {
-      const updatedTrades = [newTrade, ...state.trades];
-      
-      // Re-calculate broker metrics for the affected broker
-      const updatedBrokers = state.brokers.map((broker) => {
-        if (broker.id === tradeData.brokerId) {
-          const brokerTrades = updatedTrades.filter(t => t.brokerId === broker.id && t.status === 'CLOSED');
-          const winRate = brokerTrades.length > 0 
-            ? (brokerTrades.filter(t => t.pnl > 0).length / brokerTrades.length) * 100 
-            : 0;
-          const totalPnL = brokerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-          
-          return {
-            ...broker,
-            currentCapital: broker.initialCapital + totalPnL,
-            totalPnL,
-            winRate: Math.round(winRate * 10) / 10,
-            tradesCount: brokerTrades.length,
-          };
-        }
-        return broker;
-      });
-      
-      // Update Net Worth item matching the broker
-      const targetBroker = updatedBrokers.find(b => b.id === tradeData.brokerId);
-      const updatedNetWorth = state.netWorth.map((nw) => {
-        if (targetBroker && nw.category === 'Trading Accounts' && nw.name.toLowerCase().includes(targetBroker.name.toLowerCase())) {
-          return {
-            ...nw,
-            value: targetBroker.currentCapital,
-            updatedAt: new Date().toISOString().split('T')[0]
-          };
-        }
-        return nw;
-      });
-      
-      // Recalculate goal progress if relevant to PROFIT
-      const updatedGoals = state.goals.map((g) => {
-        if (g.type === 'PROFIT') {
-          // calculate sum of profit in June
-          const profit = updatedTrades
-            .filter(t => new Date(t.date) >= new Date(g.startDate) && new Date(t.date) <= new Date(g.endDate))
-            .reduce((sum, t) => sum + (t.pnl || 0), 0);
-          return {
-            ...g,
-            currentValue: profit,
-            isAchieved: profit >= g.targetValue
-          };
-        }
-        return g;
-      });
+      const tradeId = `t_${Date.now()}`;
+      const newPortfolioTrades: PortfolioTrade[] = [];
 
-      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
+      const segmentMap: Record<string, 'EQUITY_DELIVERY' | 'EQUITY_INTRADAY' | 'FUTURES' | 'OPTIONS' | 'CURRENCY' | 'COMMODITY'> = {
+        'Delivery': 'EQUITY_DELIVERY',
+        'Intraday': 'EQUITY_INTRADAY',
+        'F&O': 'OPTIONS',
+        'Commodity': 'COMMODITY',
+        'Currency': 'CURRENCY'
+      };
+
+      let segmentVal: 'EQUITY_DELIVERY' | 'EQUITY_INTRADAY' | 'FUTURES' | 'OPTIONS' | 'CURRENCY' | 'COMMODITY' = 'EQUITY_DELIVERY';
+      if (tradeData.tags) {
+        if (tradeData.tags.includes('Intraday')) segmentVal = 'EQUITY_INTRADAY';
+        else if (tradeData.tags.includes('F&O')) segmentVal = 'OPTIONS';
+        else if (tradeData.tags.includes('Futures')) segmentVal = 'FUTURES';
+        else if (tradeData.tags.includes('Currency')) segmentVal = 'CURRENCY';
+        else if (tradeData.tags.includes('Commodity')) segmentVal = 'COMMODITY';
+      }
+
+      const brokerName = state.brokers.find(b => b.id === tradeData.brokerId)?.name || 'Zerodha';
+
+      // 1. BUY execution
+      const buyTrade: PortfolioTrade = {
+        tradeId: `${tradeId}_buy`,
+        symbol: tradeData.symbol,
+        segment: segmentVal,
+        buySell: 'BUY',
+        quantity: tradeData.quantity,
+        price: tradeData.entryPrice,
+        tradeDate: tradeData.date.split('T')[0],
+        tradeTime: '09:15:00',
+        brokerage: 0,
+        stt: 0,
+        gst: 0,
+        exchangeCharges: 0,
+        sebiCharges: 0,
+        stampDuty: 0,
+        netAmount: tradeData.quantity * tradeData.entryPrice,
+        sourceBroker: brokerName,
+        notes: tradeData.notes,
+        emotion: tradeData.emotion,
+        mistakes: tradeData.mistakes,
+        lessonsLearned: tradeData.lessonsLearned
+      };
+      newPortfolioTrades.push(buyTrade);
+
+      // 2. SELL execution (manual closed trade)
+      if (tradeData.status === 'CLOSED' && tradeData.exitPrice > 0) {
+        const sellTrade: PortfolioTrade = {
+          tradeId: `${tradeId}_sell`,
+          symbol: tradeData.symbol,
+          segment: segmentVal,
+          buySell: 'SELL',
+          quantity: tradeData.quantity,
+          price: tradeData.exitPrice,
+          tradeDate: tradeData.date.split('T')[0],
+          tradeTime: '15:15:00',
+          brokerage: 0,
+          stt: 0,
+          gst: 0,
+          exchangeCharges: 0,
+          sebiCharges: 0,
+          stampDuty: 0,
+          netAmount: tradeData.quantity * tradeData.exitPrice,
+          sourceBroker: brokerName,
+          notes: tradeData.notes,
+          emotion: tradeData.emotion,
+          mistakes: tradeData.mistakes,
+          lessonsLearned: tradeData.lessonsLearned
+        };
+        newPortfolioTrades.push(sellTrade);
+      }
 
       return {
-        trades: updatedTrades,
-        brokers: updatedBrokers,
-        netWorth: updatedNetWorth,
-        goals: updatedGoals,
-        ...snaps
+        portfolioTrades: [...state.portfolioTrades, ...newPortfolioTrades]
       };
     });
+    get().processPortfolioFIFO();
   },
   
   updateTrade: (id: string, updates: Partial<Trade>) => {
     set((state: ZellaState) => {
-      const updatedTrades = state.trades.map((t) => (t.id === id ? { ...t, ...updates } : t));
-      
-      // Find the broker of the trade
-      const trade = state.trades.find(t => t.id === id);
-      if (!trade) return {};
-      
-      const brokerId = trade.brokerId;
-      
-      // Recalculate broker metrics
-      const updatedBrokers = state.brokers.map((broker) => {
-        if (broker.id === brokerId) {
-          const brokerTrades = updatedTrades.filter(t => t.brokerId === broker.id && t.status === 'CLOSED');
-          const winRate = brokerTrades.length > 0 
-            ? (brokerTrades.filter(t => t.pnl > 0).length / brokerTrades.length) * 100 
-            : 0;
-          const totalPnL = brokerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-          
+      const updatedPortfolioTrades = state.portfolioTrades.map((pt) => {
+        if (pt.tradeId === id || pt.tradeId === `${id}_buy` || pt.tradeId === `${id}_sell`) {
           return {
-            ...broker,
-            currentCapital: broker.initialCapital + totalPnL,
-            totalPnL,
-            winRate: Math.round(winRate * 10) / 10,
-            tradesCount: brokerTrades.length,
+            ...pt,
+            notes: updates.notes !== undefined ? updates.notes : pt.notes,
+            emotion: updates.emotion !== undefined ? updates.emotion : pt.emotion,
+            mistakes: updates.mistakes !== undefined ? updates.mistakes : pt.mistakes,
+            lessonsLearned: updates.lessonsLearned !== undefined ? updates.lessonsLearned : pt.lessonsLearned,
+            product: updates.setup !== undefined ? updates.setup : pt.product
           };
         }
-        return broker;
+        return pt;
       });
-      
-      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
 
       return {
-        trades: updatedTrades,
-        brokers: updatedBrokers,
-        ...snaps
+        portfolioTrades: updatedPortfolioTrades
       };
     });
+    get().processPortfolioFIFO();
   },
   
   importTrades: (newTradesData: Omit<Trade, 'id'>[]) => {
-    set((state: ZellaState) => {
-      const formatted = newTradesData.map((t, index) => ({
-        ...t,
-        id: `imported_${Date.now()}_${index}`
-      }));
-      
-      const updatedTrades = [...formatted, ...state.trades];
-      
-      // Recalculate all brokers affected
-      const updatedBrokers = state.brokers.map((broker) => {
-        const brokerTrades = updatedTrades.filter(t => t.brokerId === broker.id && t.status === 'CLOSED');
-        const winRate = brokerTrades.length > 0 
-          ? (brokerTrades.filter(t => t.pnl > 0).length / brokerTrades.length) * 100 
-          : 0;
-        const totalPnL = brokerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-        
-        return {
-          ...broker,
-          currentCapital: broker.initialCapital + totalPnL,
-          totalPnL,
-          winRate: Math.round(winRate * 10) / 10,
-          tradesCount: brokerTrades.length,
-        };
-      });
-
-      // Update Net Worth items matching the updated brokers
-      const updatedNetWorth = state.netWorth.map((nw) => {
-        if (nw.category === 'Trading Accounts') {
-          const matchingBroker = updatedBrokers.find(b => nw.name.toLowerCase().includes(b.name.toLowerCase()));
-          if (matchingBroker) {
-            return {
-              ...nw,
-              value: matchingBroker.currentCapital,
-              updatedAt: new Date().toISOString().split('T')[0]
-            };
-          }
-        }
-        return nw;
-      });
-
-      // Recalculate goal progress if relevant to PROFIT
-      const updatedGoals = state.goals.map((g) => {
-        if (g.type === 'PROFIT') {
-          const profit = updatedTrades
-            .filter(t => new Date(t.date) >= new Date(g.startDate) && new Date(t.date) <= new Date(g.endDate))
-            .reduce((sum, t) => sum + (t.pnl || 0), 0);
-          return {
-            ...g,
-            currentValue: profit,
-            isAchieved: profit >= g.targetValue
-          };
-        }
-        return g;
-      });
-
-      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
-      
-      return {
-        trades: updatedTrades,
-        brokers: updatedBrokers,
-        netWorth: updatedNetWorth,
-        goals: updatedGoals,
-        ...snaps
-      };
-    });
+    newTradesData.forEach(t => get().addTrade(t));
   },
   
-  addImportBatch: (batch: ImportBatch, newTrades: Trade[]) => {
+  addImportBatch: (batch: ImportBatch, newTrades: Trade[], newPortfolioTrades?: PortfolioTrade[]) => {
     set((state: ZellaState) => {
-      const updatedTrades = [...newTrades, ...state.trades];
       const updatedBatches = [batch, ...state.importBatches];
-      
-      const updatedBrokers = state.brokers.map((broker) => {
-        const brokerTrades = updatedTrades.filter(t => t.brokerId === broker.id && t.status === 'CLOSED');
-        const winRate = brokerTrades.length > 0 
-          ? (brokerTrades.filter(t => t.pnl > 0).length / brokerTrades.length) * 100 
-          : 0;
-        const totalPnL = brokerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-        
-        return {
-          ...broker,
-          currentCapital: broker.initialCapital + totalPnL,
-          totalPnL,
-          winRate: Math.round(winRate * 10) / 10,
-          tradesCount: brokerTrades.length,
-        };
-      });
-
-      const updatedNetWorth = state.netWorth.map((nw) => {
-        if (nw.category === 'Trading Accounts') {
-          const matchingBroker = updatedBrokers.find(b => nw.name.toLowerCase().includes(b.name.toLowerCase()));
-          if (matchingBroker) {
-            return {
-              ...nw,
-              value: matchingBroker.currentCapital,
-              updatedAt: new Date().toISOString().split('T')[0]
-            };
-          }
-        }
-        return nw;
-      });
-
-      const updatedGoals = state.goals.map((g) => {
-        if (g.type === 'PROFIT') {
-          const profit = updatedTrades
-            .filter(t => new Date(t.date) >= new Date(g.startDate) && new Date(t.date) <= new Date(g.endDate))
-            .reduce((sum, t) => sum + (t.pnl || 0), 0);
-          return {
-            ...g,
-            currentValue: profit,
-            isAchieved: profit >= g.targetValue
-          };
-        }
-        return g;
-      });
-      
-      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
-
+      const updatedPortfolioTrades = [...(newPortfolioTrades || []), ...state.portfolioTrades];
       return {
-        trades: updatedTrades,
         importBatches: updatedBatches,
-        brokers: updatedBrokers,
-        netWorth: updatedNetWorth,
-        goals: updatedGoals,
-        ...snaps
+        portfolioTrades: updatedPortfolioTrades
       };
     });
+    get().processPortfolioFIFO();
   },
 
   deleteImportBatch: (id: string) => {
     set((state: ZellaState) => {
-      const updatedTrades = state.trades.filter(t => t.importBatchId !== id);
       const updatedBatches = state.importBatches.filter(b => b.id !== id);
-      
-      const updatedBrokers = state.brokers.map((broker) => {
-        const brokerTrades = updatedTrades.filter(t => t.brokerId === broker.id && t.status === 'CLOSED');
-        const winRate = brokerTrades.length > 0 
-          ? (brokerTrades.filter(t => t.pnl > 0).length / brokerTrades.length) * 100 
-          : 0;
-        const totalPnL = brokerTrades.reduce((sum, t) => sum + (t.pnl || 0), 0);
-        
-        return {
-          ...broker,
-          currentCapital: broker.initialCapital + totalPnL,
-          totalPnL,
-          winRate: Math.round(winRate * 10) / 10,
-          tradesCount: brokerTrades.length,
-        };
-      });
-
-      const updatedNetWorth = state.netWorth.map((nw) => {
-        if (nw.category === 'Trading Accounts') {
-          const matchingBroker = updatedBrokers.find(b => nw.name.toLowerCase().includes(b.name.toLowerCase()));
-          if (matchingBroker) {
-            return {
-              ...nw,
-              value: matchingBroker.currentCapital,
-              updatedAt: new Date().toISOString().split('T')[0]
-            };
-          }
-        }
-        return nw;
-      });
-
-      const updatedGoals = state.goals.map((g) => {
-        if (g.type === 'PROFIT') {
-          const profit = updatedTrades
-            .filter(t => new Date(t.date) >= new Date(g.startDate) && new Date(t.date) <= new Date(g.endDate))
-            .reduce((sum, t) => sum + (t.pnl || 0), 0);
-          return {
-            ...g,
-            currentValue: profit,
-            isAchieved: profit >= g.targetValue
-          };
-        }
-        return g;
-      });
-      
-      const snaps = recalculateAnalyticsSnapshots(updatedTrades, updatedBrokers, state.bankAccounts, state.ledger);
-
+      const updatedPortfolioTrades = state.portfolioTrades.filter(pt => pt.importBatchId !== id);
       return {
-        trades: updatedTrades,
         importBatches: updatedBatches,
-        brokers: updatedBrokers,
-        netWorth: updatedNetWorth,
-        goals: updatedGoals,
-        ...snaps
+        portfolioTrades: updatedPortfolioTrades
       };
     });
+    get().processPortfolioFIFO();
   },
   
   addBroker: (brokerData: Omit<Broker, 'id' | 'currentCapital' | 'totalPnL' | 'winRate' | 'tradesCount' | 'drawdown'>) => {
@@ -1074,7 +955,131 @@ export const useStore = create<ZellaState>(
       weeklyAnalytics: [],
       monthlyAnalytics: [],
       quarterlyAnalytics: [],
-      yearlyAnalytics: []
+      yearlyAnalytics: [],
+      portfolioTrades: [],
+      fifoLots: [],
+      portfolioHoldings: [],
+      realizedTrades: [],
+      dailySnapshots: [],
+      corporateActions: [],
+      validationWarnings: []
+    });
+  },
+  
+  addPortfolioTrade: (trade: PortfolioTrade) => {
+    set((state: ZellaState) => ({
+      portfolioTrades: [...state.portfolioTrades, trade]
+    }));
+    get().processPortfolioFIFO();
+  },
+
+  addCorporateAction: (action: CorporateAction) => {
+    set((state: ZellaState) => ({
+      corporateActions: [...state.corporateActions, action]
+    }));
+    get().processPortfolioFIFO();
+  },
+
+  processPortfolioFIFO: () => {
+    set((state: ZellaState) => {
+      const rawTrades = state.portfolioTrades || [];
+      const corpActions = state.corporateActions || [];
+      
+      const marketPrices: Record<string, number> = {};
+      state.portfolioHoldings.forEach(h => {
+        marketPrices[h.symbol] = h.currentPrice;
+      });
+
+      // Kotak Bank + SBI Wife default cash = 500,000
+      const initialCash = 500000; 
+
+      const results = runPortfolioAccounting(rawTrades, corpActions, marketPrices, initialCash);
+
+      // Re-map brokers capital based on realized trades PnL
+      const updatedBrokers = state.brokers.map(b => {
+        const brokerRealized = results.realizedTrades.filter(rt => {
+          const matchingTrade = rawTrades.find(t => t.tradeId === rt.tradeId);
+          return matchingTrade && matchingTrade.sourceBroker.toLowerCase().includes(b.name.toLowerCase());
+        });
+
+        const totalPnL = brokerRealized.reduce((sum, rt) => sum + rt.netProfit, 0);
+        const winCount = brokerRealized.filter(rt => rt.netProfit > 0).length;
+        const winRate = brokerRealized.length > 0 ? (winCount / brokerRealized.length) * 100 : 0;
+
+        return {
+          ...b,
+          currentCapital: b.initialCapital + totalPnL,
+          totalPnL,
+          winRate: Math.round(winRate * 10) / 10,
+          tradesCount: brokerRealized.length
+        };
+      });
+
+      // Sync simple trades list for legacy pages compatibility
+      const simpleTrades: Trade[] = [];
+      results.realizedTrades.forEach(rt => {
+        const sellTrade = rawTrades.find(t => t.tradeId === rt.tradeId);
+        if (sellTrade) {
+          const matchingBroker = state.brokers.find(b => sellTrade.sourceBroker.toLowerCase().includes(b.name.toLowerCase()));
+
+          simpleTrades.push({
+            id: rt.tradeId,
+            date: sellTrade.tradeDate,
+            symbol: sellTrade.symbol,
+            setup: sellTrade.product || 'FIFO Match',
+            side: 'SELL',
+            quantity: sellTrade.quantity,
+            entryPrice: rt.fifoCost / sellTrade.quantity,
+            exitPrice: sellTrade.price,
+            pnl: rt.netProfit,
+            rr: 2.0,
+            brokerId: matchingBroker?.id || 'b1',
+            status: 'CLOSED',
+            tags: ['Imported', sellTrade.segment],
+            notes: sellTrade.notes || `FIFO Cost: ₹${rt.fifoCost.toLocaleString('en-IN')}. Matched Buy Trade IDs: ${rt.matchedBuyTradeIds.join(', ')}. Charges: ₹${rt.charges.toLocaleString('en-IN')}`,
+            emotion: sellTrade.emotion || 'Disciplined',
+            mistakes: sellTrade.mistakes || [],
+            lessonsLearned: sellTrade.lessonsLearned || `Holding period: ${rt.holdingPeriod} days. Tax Category: ${rt.taxCategory}`
+          });
+        }
+      });
+
+      results.openLots.forEach(lot => {
+        const buyTrade = rawTrades.find(t => t.tradeId === lot.sourceTradeId);
+        simpleTrades.push({
+          id: lot.id,
+          date: lot.date,
+          symbol: lot.symbol,
+          setup: 'Open Position',
+          side: 'BUY',
+          quantity: lot.quantity,
+          entryPrice: lot.price,
+          exitPrice: 0,
+          pnl: 0,
+          rr: 2.0,
+          brokerId: 'b1',
+          status: 'OPEN',
+          tags: ['Open Position', lot.segment],
+          notes: buyTrade?.notes || `FIFO Open lot. Price: ₹${lot.price.toLocaleString('en-IN')}`,
+          emotion: buyTrade?.emotion || 'Disciplined',
+          mistakes: buyTrade?.mistakes || [],
+          lessonsLearned: buyTrade?.lessonsLearned || ''
+        });
+      });
+
+      // Recalculate monthly/weekly snapshots from simpleTrades (compatibility)
+      const snaps = recalculateAnalyticsSnapshots(simpleTrades, updatedBrokers, state.bankAccounts, state.ledger);
+
+      return {
+        portfolioHoldings: results.holdings,
+        realizedTrades: results.realizedTrades,
+        dailySnapshots: results.dailySnapshots,
+        validationWarnings: results.warnings,
+        fifoLots: results.openLots,
+        brokers: updatedBrokers,
+        trades: simpleTrades,
+        ...snaps
+      };
     });
   },
   
