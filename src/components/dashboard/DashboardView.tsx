@@ -25,7 +25,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, BarChart, Bar } from 'recharts';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'recharts';
 import { useStore, getFilteredTrades, getFilteredBrokers } from '@/lib/store';
 import { AnalyticsSnapshot, Trade, PortfolioHolding, RealizedTrade, PortfolioTrade } from '@/lib/types';
 
@@ -288,7 +288,6 @@ export default function DashboardView() {
       matches = closedTrades.filter(t => {
         const rt = realizedTrades.find(r => r.tradeId === t.id);
         if (!rt) return false;
-        // In weekly / quarterly, we map cell id matching
         if (heatmapTimeframe === 'weekly') {
           const d = new Date(t.date);
           const dNum = d.getUTCDay() || 7;
@@ -308,22 +307,22 @@ export default function DashboardView() {
   }, [selectedCell, closedTrades, realizedTrades, heatmapTimeframe]);
 
   return (
-    <div className="min-h-screen bg-[#0b0e11] text-[#d1d4dc] p-6 space-y-6">
+    <div className="space-y-6 text-[#334155]">
       
       {/* 1. Header Toolbar Cockpit */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-[#2a2e39] pb-4 gap-4">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-200 pb-4 gap-4">
         <div>
-          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-wider block">Real-time Portfolio System</span>
-          <h1 className="text-2xl font-extrabold text-white flex items-center gap-2">
+          <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Real-time Portfolio System</span>
+          <h1 className="text-2xl font-extrabold text-slate-900 flex items-center gap-2">
             ZellaOS Accounting Cockpit
-            <span className="bg-[#2a2e39] text-[#2962ff] text-[9px] uppercase px-1.5 py-0.5 rounded font-black">V4.0 FIFO</span>
+            <span className="bg-slate-100 text-blue-600 text-[9px] uppercase px-1.5 py-0.5 rounded font-black">V4.0 FIFO</span>
           </h1>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex bg-[#1e222d] border border-[#2a2e39] p-0.5 rounded-lg text-xs font-bold">
+          <div className="flex bg-slate-50 border border-slate-200 p-0.5 rounded-lg text-xs font-bold">
             <button 
               onClick={() => store.setSelectedBrokerId('all')} 
-              className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === 'all' ? 'bg-[#2962ff] text-white shadow-md' : 'text-[#787b86] hover:text-white'}`}
+              className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === 'all' ? 'bg-blue-650 bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
             >
               All Segments
             </button>
@@ -331,7 +330,7 @@ export default function DashboardView() {
               <button 
                 key={b.id}
                 onClick={() => store.setSelectedBrokerId(b.id)}
-                className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === b.id ? 'bg-[#2962ff] text-white shadow-md' : 'text-[#787b86] hover:text-[#d1d4dc]'}`}
+                className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === b.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-[#475569]'}`}
               >
                 {b.name}
               </button>
@@ -342,12 +341,12 @@ export default function DashboardView() {
 
       {/* Validation Warning Deck */}
       {validationWarnings.length > 0 && (
-        <div className="bg-[#2d1b1c] border border-[#ef5350]/30 p-4 rounded-xl space-y-2">
-          <span className="text-[10px] font-bold text-[#ef5350] uppercase tracking-wider flex items-center gap-1.5">
+        <div className="bg-red-50 border border-red-200 p-4 rounded-xl space-y-2">
+          <span className="text-[10px] font-bold text-red-700 uppercase tracking-wider flex items-center gap-1.5">
             <AlertTriangle className="w-4 h-4" />
             Validation System Alerts ({validationWarnings.length})
           </span>
-          <div className="max-h-[100px] overflow-y-auto space-y-1.5 text-xs text-[#f7a2a0]">
+          <div className="max-h-[100px] overflow-y-auto space-y-1.5 text-xs text-red-600">
             {validationWarnings.slice(0, 3).map((w, idx) => (
               <p key={idx}>• [{w.type}] {w.symbol}: {w.description} ({w.date})</p>
             ))}
@@ -358,41 +357,41 @@ export default function DashboardView() {
       {/* 2. Top Metrics Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5 relative overflow-hidden">
-          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Portfolio Valuation</span>
-          <h3 className="text-xl font-extrabold text-white">₹{Math.round(portfolioTotalValue).toLocaleString('en-IN')}</h3>
-          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Liquid cash + Holdings</span>
-          <div className="absolute top-0 right-0 w-24 h-24 bg-[#2962ff]/5 rounded-full -mr-8 -mt-8 pointer-events-none" />
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 relative overflow-hidden shadow-sm">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Portfolio Valuation</span>
+          <h3 className="text-xl font-extrabold text-slate-900">₹{Math.round(portfolioTotalValue).toLocaleString('en-IN')}</h3>
+          <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Liquid cash + Holdings</span>
+          <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full -mr-8 -mt-8 pointer-events-none" />
         </div>
 
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Cash Reserves</span>
-          <h3 className="text-xl font-extrabold text-white">₹{Math.round(cashBalance).toLocaleString('en-IN')}</h3>
-          <span className="text-[9px] text-[#26a69a] font-semibold mt-1.5 block flex items-center gap-1">
-            <CheckCircle className="w-3 h-3" /> Ledger Cleared
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Cash Reserves</span>
+          <h3 className="text-xl font-extrabold text-slate-900">₹{Math.round(cashBalance).toLocaleString('en-IN')}</h3>
+          <span className="text-[9px] text-emerald-600 font-semibold mt-1.5 block flex items-center gap-1">
+            <CheckCircle className="w-3.5 h-3.5" /> Ledger Cleared
           </span>
         </div>
 
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Holdings Value</span>
-          <h3 className="text-xl font-extrabold text-white">₹{Math.round(totalHoldingsValue).toLocaleString('en-IN')}</h3>
-          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Current assets valuation</span>
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Holdings Value</span>
+          <h3 className="text-xl font-extrabold text-slate-900">₹{Math.round(totalHoldingsValue).toLocaleString('en-IN')}</h3>
+          <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Current assets valuation</span>
         </div>
 
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Realized Net P&L</span>
-          <h3 className={`text-xl font-extrabold ${netRealizedPnL >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Realized Net P&L</span>
+          <h3 className={`text-xl font-extrabold ${netRealizedPnL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
             {netRealizedPnL >= 0 ? '+' : ''}₹{Math.round(netRealizedPnL).toLocaleString('en-IN')}
           </h3>
-          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Closed trades net fees</span>
+          <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Closed trades net fees</span>
         </div>
 
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <span className="text-[10px] font-bold text-[#787b86] uppercase block mb-1">Unrealized P&L</span>
-          <h3 className={`text-xl font-extrabold ${netUnrealizedPnL >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Unrealized P&L</span>
+          <h3 className={`text-xl font-extrabold ${netUnrealizedPnL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
             {netUnrealizedPnL >= 0 ? '+' : ''}₹{Math.round(netUnrealizedPnL).toLocaleString('en-IN')}
           </h3>
-          <span className="text-[9px] text-[#787b86] font-semibold mt-1.5 block">Floating returns P&L</span>
+          <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Floating returns P&L</span>
         </div>
 
       </div>
@@ -401,13 +400,13 @@ export default function DashboardView() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Equity Curve */}
-        <div className="lg:col-span-2 bg-[#131722] border border-[#2a2e39] rounded-xl p-5 flex flex-col justify-between h-[360px]">
+        <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-xl p-5 flex flex-col justify-between h-[360px] shadow-sm">
           <div className="flex justify-between items-center">
             <div>
-              <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-1">Equity Growth timeline</span>
-              <span className="text-xs text-[#787b86]">Valuation tracking over time</span>
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Equity Growth timeline</span>
+              <span className="text-xs text-slate-400">Valuation tracking over time</span>
             </div>
-            <div className="flex items-center gap-1.5 bg-[#26a69a]/10 text-[#26a69a] px-2 py-1 rounded border border-[#26a69a]/20 text-[10px] font-black uppercase">
+            <div className="flex items-center gap-1.5 bg-emerald-55 bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded border border-emerald-250/20 text-[10px] font-black uppercase">
               <TrendingUp className="w-3.5 h-3.5" />
               <span>{winRate.toFixed(1)}% win rate</span>
             </div>
@@ -418,55 +417,55 @@ export default function DashboardView() {
               <AreaChart data={equityCurveData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
                 <defs>
                   <linearGradient id="equityGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#2962ff" stopOpacity={0.25}/>
-                    <stop offset="95%" stopColor="#2962ff" stopOpacity={0}/>
+                    <stop offset="5%" stopColor="#10b981" stopOpacity={0.15}/>
+                    <stop offset="95%" stopColor="#10b981" stopOpacity={0}/>
                   </linearGradient>
                 </defs>
-                <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#787b86' }} stroke="#2a2e39" tickLine={false} />
-                <YAxis tick={{ fontSize: 9, fill: '#787b86' }} stroke="#2a2e39" tickLine={false} domain={['auto', 'auto']} />
+                <XAxis dataKey="date" tick={{ fontSize: 9, fill: '#64748b' }} stroke="#e2e8f0" tickLine={false} />
+                <YAxis tick={{ fontSize: 9, fill: '#64748b' }} stroke="#e2e8f0" tickLine={false} domain={['auto', 'auto']} />
                 <Tooltip 
-                  contentStyle={{ backgroundColor: '#1c2030', borderRadius: '8px', border: '1px solid #2a2e39', fontSize: '11px', color: '#d1d4dc' }}
-                  labelStyle={{ color: '#787b86', fontWeight: 'bold' }}
+                  contentStyle={{ backgroundColor: '#ffffff', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '11px', color: '#1e293b' }}
+                  labelStyle={{ color: '#64748b', fontWeight: 'bold' }}
                   formatter={(value: any) => [`₹${parseFloat(value).toLocaleString('en-IN')}`, 'Portfolio Value']}
                 />
-                <Area type="monotone" dataKey="value" stroke="#2962ff" strokeWidth={2.5} fillOpacity={1} fill="url(#equityGrad)" />
+                <Area type="monotone" dataKey="value" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#equityGrad)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         {/* Quant Performance stats */}
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5 flex flex-col justify-between">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 flex flex-col justify-between shadow-sm">
           <div>
-            <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-4 border-b border-slate-100 pb-2">
               QUANTITATIVE PERFORMANCE METRICS
             </span>
-            <div className="space-y-4">
-              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
-                <span className="text-[#787b86]">Annualized Returns (XIRR/CAGR)</span>
-                <span className={`font-black ${quantitativeMetrics.cagr >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+            <div className="space-y-4 text-slate-700">
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-slate-100 pb-3">
+                <span className="text-slate-400 font-medium">Annualized Returns (XIRR/CAGR)</span>
+                <span className={`font-black ${quantitativeMetrics.cagr >= 0 ? 'text-[#10b981]' : 'text-rose-600'}`}>
                   {quantitativeMetrics.cagr.toFixed(2)}%
                 </span>
               </div>
-              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
-                <span className="text-[#787b86]">Sharpe Ratio (Annualized)</span>
-                <span className="font-black text-white">{quantitativeMetrics.sharpe.toFixed(2)}</span>
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-slate-100 pb-3">
+                <span className="text-slate-400 font-medium">Sharpe Ratio (Annualized)</span>
+                <span className="font-black text-slate-800">{quantitativeMetrics.sharpe.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
-                <span className="text-[#787b86]">Sortino Ratio (Downside Return)</span>
-                <span className="font-black text-white">{quantitativeMetrics.sortino.toFixed(2)}</span>
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-slate-100 pb-3">
+                <span className="text-slate-400 font-medium">Sortino Ratio (Downside Return)</span>
+                <span className="font-black text-slate-800">{quantitativeMetrics.sortino.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between items-center text-sm font-semibold border-b border-[#2a2e39] pb-3">
-                <span className="text-[#787b86]">Max Drawdown (MDD Peak-to-Trough)</span>
-                <span className="font-black text-[#ef5350]">{quantitativeMetrics.maxDrawdown.toFixed(2)}%</span>
+              <div className="flex justify-between items-center text-sm font-semibold border-b border-slate-100 pb-3">
+                <span className="text-slate-400 font-medium">Max Drawdown (MDD Peak-to-Trough)</span>
+                <span className="font-black text-rose-600">{quantitativeMetrics.maxDrawdown.toFixed(2)}%</span>
               </div>
               <div className="flex justify-between items-center text-sm font-semibold">
-                <span className="text-[#787b86]">Profit Factor (Gross gain/loss)</span>
-                <span className="font-black text-white">{profitFactor.toFixed(2)}</span>
+                <span className="text-slate-400 font-medium">Profit Factor (Gross gain/loss)</span>
+                <span className="font-black text-slate-800">{profitFactor.toFixed(2)}</span>
               </div>
             </div>
           </div>
-          <div className="p-3 bg-[#1e222d] border border-[#2a2e39] rounded-lg mt-4 text-[10px] text-[#787b86] leading-relaxed">
+          <div className="p-3 bg-slate-55 bg-slate-50 border border-slate-200/60 rounded-lg mt-4 text-[10px] text-slate-500 leading-relaxed font-semibold">
             Quant stats calculated chronologically from ledger open FIFO lots. Drawdown is monitored at daily snapshot levels.
           </div>
         </div>
@@ -477,14 +476,14 @@ export default function DashboardView() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Holdings Table */}
-        <div className="lg:col-span-2 bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+        <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-4 border-b border-slate-100 pb-2">
             ACTIVE PORTFOLIO HOLDINGS
           </span>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs font-semibold">
               <thead>
-                <tr className="text-[#787b86] border-b border-[#2a2e39] text-[9px] uppercase tracking-wider">
+                <tr className="text-slate-400 border-b border-slate-100 text-[9px] uppercase tracking-wider">
                   <th className="py-2.5">Symbol</th>
                   <th>Quantity</th>
                   <th>Avg Cost</th>
@@ -494,23 +493,23 @@ export default function DashboardView() {
                   <th className="text-right">Unrealized P&L</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#21262d]">
+              <tbody className="divide-y divide-slate-100">
                 {portfolioHoldings.map((h) => (
-                  <tr key={h.symbol} className="hover:bg-[#1e222d] transition-colors font-bold text-white">
-                    <td className="py-3 font-extrabold text-[#2962ff]">{h.symbol}</td>
+                  <tr key={h.symbol} className="hover:bg-slate-50 transition-colors font-bold text-slate-700">
+                    <td className="py-3 font-extrabold text-blue-600">{h.symbol}</td>
                     <td>{h.remainingQuantity}</td>
                     <td>₹{h.averageCost.toFixed(2)}</td>
                     <td>₹{h.investedAmount.toLocaleString('en-IN')}</td>
                     <td>₹{h.currentPrice.toFixed(2)}</td>
                     <td>₹{h.currentValue.toLocaleString('en-IN')}</td>
-                    <td className={`text-right font-black ${h.unrealizedProfit >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                    <td className={`text-right font-black ${h.unrealizedProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                       {h.unrealizedProfit >= 0 ? '+' : ''}₹{Math.round(h.unrealizedProfit).toLocaleString('en-IN')} ({h.unrealizedPct.toFixed(1)}%)
                     </td>
                   </tr>
                 ))}
                 {portfolioHoldings.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="text-center py-6 text-[#787b86]">No active holdings in portfolio.</td>
+                    <td colSpan={7} className="text-center py-6 text-slate-400">No active holdings in portfolio.</td>
                   </tr>
                 )}
               </tbody>
@@ -519,25 +518,25 @@ export default function DashboardView() {
         </div>
 
         {/* Open lots list */}
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-4 border-b border-slate-100 pb-2">
             OPEN FIFO PURCHASE LOTS
           </span>
           <div className="overflow-y-auto max-h-[220px] pr-1 space-y-2">
             {store.fifoLots.map((lot) => (
-              <div key={lot.id} className="p-3 bg-[#1e222d] border border-[#2a2e39] rounded-lg text-xs space-y-1.5 font-bold">
-                <div className="flex justify-between items-center text-white">
-                  <span className="font-extrabold text-[#2962ff]">{lot.symbol}</span>
-                  <span className="text-[10px] bg-[#2a2e39] px-2 py-0.5 rounded text-[#787b86] uppercase font-black">{lot.segment.replace('EQUITY_', '')}</span>
+              <div key={lot.id} className="p-3 bg-slate-50 border border-slate-200/65 rounded-lg text-xs space-y-1.5 font-bold">
+                <div className="flex justify-between items-center text-slate-800">
+                  <span className="font-extrabold text-blue-600">{lot.symbol}</span>
+                  <span className="text-[10px] bg-slate-200 px-2 py-0.5 rounded text-slate-600 uppercase font-black">{lot.segment.replace('EQUITY_', '')}</span>
                 </div>
-                <div className="flex justify-between items-center text-[#787b86] text-[10px]">
+                <div className="flex justify-between items-center text-slate-500 text-[10px]">
                   <span>Qty: {lot.quantity} @ Price ₹{lot.price.toFixed(2)}</span>
                   <span>Date: {lot.date}</span>
                 </div>
               </div>
             ))}
             {store.fifoLots.length === 0 && (
-              <div className="text-center py-8 text-[#787b86] text-xs">No open buy lots found.</div>
+              <div className="text-center py-8 text-slate-400 text-xs">No open buy lots found.</div>
             )}
           </div>
         </div>
@@ -548,14 +547,14 @@ export default function DashboardView() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         
         {/* Closed Positions Audit Trail */}
-        <div className="lg:col-span-2 bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block mb-4 border-b border-[#2a2e39] pb-2">
+        <div className="lg:col-span-2 bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-4 border-b border-slate-100 pb-2">
             REALIZED TRADES AUDIT TRAIL LEDGER
           </span>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs font-semibold">
               <thead>
-                <tr className="text-[#787b86] border-b border-[#2a2e39] text-[9px] uppercase tracking-wider">
+                <tr className="text-slate-400 border-b border-slate-100 text-[9px] uppercase tracking-wider">
                   <th className="py-2.5">Close Date</th>
                   <th>Symbol</th>
                   <th>Segment</th>
@@ -567,20 +566,20 @@ export default function DashboardView() {
                   <th className="text-right py-2.5">Audit Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#21262d]">
+              <tbody className="divide-y divide-slate-100">
                 {closedTrades.map((t) => {
                   const rt = realizedTrades.find(r => r.tradeId === t.id);
                   if (!rt) return null;
                   return (
-                    <tr key={t.id} className="hover:bg-[#1e222d] transition-colors font-bold text-white">
-                      <td className="py-3 text-[#787b86]">{t.date}</td>
-                      <td className="font-extrabold">{t.symbol}</td>
-                      <td className="text-[10px] text-[#787b86] uppercase">{t.tags?.includes('OPTIONS') ? 'OPTIONS' : t.tags?.includes('FUTURES') ? 'FUTURES' : 'DELIVERY'}</td>
+                    <tr key={t.id} className="hover:bg-slate-50 transition-colors font-bold text-slate-700">
+                      <td className="py-3 text-slate-400">{t.date}</td>
+                      <td className="font-extrabold text-slate-800">{t.symbol}</td>
+                      <td className="text-[10px] text-slate-500 uppercase">{t.tags?.includes('OPTIONS') ? 'OPTIONS' : t.tags?.includes('FUTURES') ? 'FUTURES' : 'DELIVERY'}</td>
                       <td>{t.quantity}</td>
                       <td>₹{Math.round(rt.fifoCost).toLocaleString('en-IN')}</td>
                       <td>₹{Math.round(rt.sellValue).toLocaleString('en-IN')}</td>
-                      <td className="text-[#ef5350]">₹{Math.round(rt.charges)}</td>
-                      <td className={`text-right font-black ${rt.netProfit >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                      <td className="text-rose-600">₹{Math.round(rt.charges)}</td>
+                      <td className={`text-right font-black ${rt.netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                         {rt.netProfit >= 0 ? '+' : ''}₹{Math.round(rt.netProfit).toLocaleString('en-IN')}
                       </td>
                       <td className="text-right">
@@ -589,7 +588,7 @@ export default function DashboardView() {
                             setSelectedRealizedTrade(t);
                             setIsTraceDrawerOpen(true);
                           }}
-                          className="text-[#2962ff] hover:text-[#2962ff]/80 text-[10px] font-black uppercase flex items-center gap-1 justify-end ml-auto"
+                          className="text-blue-650 text-blue-600 hover:text-blue-700 text-[10px] font-black uppercase flex items-center gap-1 justify-end ml-auto"
                         >
                           <Eye className="w-3.5 h-3.5" /> Inspect Match
                         </button>
@@ -599,7 +598,7 @@ export default function DashboardView() {
                 })}
                 {closedTrades.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="text-center py-6 text-[#787b86]">No closed realized trades.</td>
+                    <td colSpan={9} className="text-center py-6 text-slate-400">No closed realized trades.</td>
                   </tr>
                 )}
               </tbody>
@@ -608,14 +607,14 @@ export default function DashboardView() {
         </div>
 
         {/* Heatmap Grid */}
-        <div className="bg-[#131722] border border-[#2a2e39] rounded-xl p-5">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 border-b border-[#2a2e39] pb-3">
-            <span className="text-[10px] font-black text-[#787b86] uppercase tracking-widest block">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4 border-b border-slate-100 pb-3">
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
               PORTFOLIO CALENDAR HEATMAP
             </span>
             <div className="flex items-center gap-1.5">
               <select 
-                className="bg-[#0b0e11] border border-[#2a2e39] rounded px-1.5 py-1 text-[9px] font-black uppercase text-[#787b86]"
+                className="bg-white border border-slate-200 rounded px-1.5 py-1 text-[9px] font-black uppercase text-slate-650"
                 value={heatmapTimeframe}
                 onChange={(e) => {
                   setHeatmapTimeframe(e.target.value as any);
@@ -629,20 +628,20 @@ export default function DashboardView() {
                 <option value="yearly">Yearly</option>
               </select>
               <div className="flex gap-1">
-                <button onClick={() => setHeatmapOffset(prev => prev - 1)} className="p-0.5 bg-[#0b0e11] border border-[#2a2e39] rounded hover:text-white"><ChevronLeft className="w-3.5 h-3.5" /></button>
-                <button onClick={() => setHeatmapOffset(0)} className="text-[8px] font-extrabold uppercase px-1.5 bg-[#0b0e11] border border-[#2a2e39] rounded">Now</button>
-                <button onClick={() => setHeatmapOffset(prev => prev + 1)} className="p-0.5 bg-[#0b0e11] border border-[#2a2e39] rounded hover:text-white"><ChevronRight className="w-3.5 h-3.5" /></button>
+                <button onClick={() => setHeatmapOffset(prev => prev - 1)} className="p-0.5 bg-white border border-slate-200 rounded hover:bg-slate-50 text-slate-600"><ChevronLeft className="w-3.5 h-3.5" /></button>
+                <button onClick={() => setHeatmapOffset(0)} className="text-[8px] font-extrabold uppercase px-1.5 bg-white border border-slate-200 rounded hover:bg-slate-50 text-slate-600">Now</button>
+                <button onClick={() => setHeatmapOffset(prev => prev + 1)} className="p-0.5 bg-white border border-slate-200 rounded hover:bg-slate-50 text-slate-600"><ChevronRight className="w-3.5 h-3.5" /></button>
               </div>
             </div>
           </div>
 
           <div className="grid grid-cols-7 gap-1.5">
             {calendarCells.map((cell) => {
-              let cellColor = 'bg-[#1a1e29] text-[#787b86]';
+              let cellColor = 'bg-slate-50 text-slate-400 hover:bg-slate-100 border border-slate-200/40';
               if (cell.tradesCount > 0) {
                 cellColor = cell.pnl >= 0
-                  ? (cell.pnl > 10000 ? 'bg-[#0f3e2e] text-[#26a69a] border border-[#26a69a]/30' : 'bg-[#183127] text-[#26a69a]/80')
-                  : (Math.abs(cell.pnl) > 10000 ? 'bg-[#4c191a] text-[#ef5350] border border-[#ef5350]/30' : 'bg-[#331c1c] text-[#ef5350]/80');
+                  ? (cell.pnl > 10000 ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-emerald-50 text-emerald-700 border border-emerald-150/40')
+                  : (Math.abs(cell.pnl) > 10000 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-rose-50 text-rose-700 border border-rose-150/40');
               }
               return (
                 <div 
@@ -665,11 +664,11 @@ export default function DashboardView() {
           </div>
 
           {/* AI Coach Card */}
-          <div className="bg-[#17202f] border border-[#1e2a3f] p-4 rounded-xl mt-4 space-y-2">
-            <span className="text-[9px] font-black text-[#2962ff] uppercase tracking-wider flex items-center gap-1.5">
+          <div className="bg-blue-50 border border-blue-150 p-4 rounded-xl mt-4 space-y-2">
+            <span className="text-[9px] font-black text-blue-700 uppercase tracking-wider flex items-center gap-1.5">
               <BrainCircuit className="w-4 h-4 animate-pulse" /> AI Coach Strategy Review
             </span>
-            <p className="text-[11px] font-bold text-[#b2c8f8] leading-relaxed italic">
+            <p className="text-[11px] font-bold text-blue-800 leading-relaxed italic">
               {aiInsights.length > 0 ? aiInsights[0].description : "Deploy capital into structured playbooks to trigger reviews."}
             </p>
           </div>
@@ -680,50 +679,50 @@ export default function DashboardView() {
       {/* 6. FIFO Trace Audit Drawer Overlay */}
       <Dialog.Root open={isTraceDrawerOpen} onOpenChange={setIsTraceDrawerOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50" />
-          <Dialog.Content className="fixed top-0 right-0 h-full w-full max-w-md bg-[#131722] border-l border-[#2a2e39] p-6 z-50 shadow-2xl overflow-y-auto outline-none text-[#d1d4dc] font-sans">
+          <Dialog.Overlay className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50" />
+          <Dialog.Content className="fixed top-0 right-0 h-full w-full max-w-md bg-white border-l border-slate-200 p-6 z-50 shadow-2xl overflow-y-auto outline-none text-slate-800 font-sans">
             {traceDetails ? (
               <div className="space-y-6">
                 
                 {/* Header */}
-                <div className="flex justify-between items-start border-b border-[#2a2e39] pb-4">
+                <div className="flex justify-between items-start border-b border-slate-200 pb-4">
                   <div>
-                    <span className="text-[9px] font-black uppercase text-[#787b86] tracking-wider block">FIFO matching audit trail</span>
-                    <h3 className="text-xl font-extrabold text-white flex items-center gap-2 mt-1">
+                    <span className="text-[9px] font-black uppercase text-slate-400 tracking-wider block">FIFO matching audit trail</span>
+                    <h3 className="text-xl font-extrabold text-slate-900 flex items-center gap-2 mt-1">
                       {selectedRealizedTrade?.symbol}
-                      <span className={`text-xs px-2 py-0.5 rounded font-black ${traceDetails.realized.netProfit >= 0 ? 'bg-[#26a69a]/15 text-[#26a69a]' : 'bg-[#ef5350]/15 text-[#ef5350]'}`}>
+                      <span className={`text-xs px-2 py-0.5 rounded font-black ${traceDetails.realized.netProfit >= 0 ? 'bg-emerald-50 text-emerald-800 border border-emerald-200/40' : 'bg-rose-50 text-rose-800 border border-rose-200/40'}`}>
                         {traceDetails.realized.netProfit >= 0 ? '+' : ''}₹{Math.round(traceDetails.realized.netProfit).toLocaleString('en-IN')}
                       </span>
                     </h3>
                   </div>
-                  <button onClick={() => setIsTraceDrawerOpen(false)} className="text-[#787b86] hover:text-white p-1 hover:bg-[#1e222d] rounded-lg">
+                  <button onClick={() => setIsTraceDrawerOpen(false)} className="text-slate-400 hover:text-slate-800 p-1 hover:bg-slate-100 rounded-lg">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
                 {/* Core Trade Properties */}
-                <div className="grid grid-cols-2 gap-4 text-xs bg-[#1e222d] p-4 rounded-xl border border-[#2a2e39] font-bold">
+                <div className="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-xl border border-slate-250/60 font-bold">
                   <div>
-                    <span className="text-[9px] text-[#787b86] uppercase block mb-0.5">Holding Period</span>
-                    <span className="text-white flex items-center gap-1 text-sm"><Clock className="w-3.5 h-3.5 text-[#2962ff]" /> {traceDetails.realized.holdingPeriod} days</span>
+                    <span className="text-[9px] text-slate-400 uppercase block mb-0.5">Holding Period</span>
+                    <span className="text-slate-800 flex items-center gap-1 text-sm"><Clock className="w-3.5 h-3.5 text-blue-600" /> {traceDetails.realized.holdingPeriod} days</span>
                   </div>
                   <div>
-                    <span className="text-[9px] text-[#787b86] uppercase block mb-0.5">Tax Category</span>
-                    <span className="text-white flex items-center gap-1 text-sm"><Shield className="w-3.5 h-3.5 text-[#26a69a]" /> {traceDetails.realized.taxCategory}</span>
+                    <span className="text-[9px] text-slate-400 uppercase block mb-0.5">Tax Category</span>
+                    <span className="text-slate-800 flex items-center gap-1 text-sm"><Shield className="w-3.5 h-3.5 text-emerald-600" /> {traceDetails.realized.taxCategory}</span>
                   </div>
                 </div>
 
                 {/* Matched Buy Lots */}
                 <div className="space-y-3">
-                  <span className="text-[10px] font-black text-[#787b86] uppercase tracking-wider block">Matched Purchase Lots (FIFO)</span>
+                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Matched Purchase Lots (FIFO)</span>
                   <div className="space-y-2.5">
                     {traceDetails.buyLots.map((lot, idx) => (
-                      <div key={idx} className="p-3 bg-[#1e222d] border-l-2 border-[#2962ff] border-[#2a2e39] rounded-r-lg text-xs space-y-1.5 font-bold">
-                        <div className="flex justify-between items-center text-white">
+                      <div key={idx} className="p-3 bg-slate-50 border-l-2 border-blue-600 border-slate-200 rounded-r-lg text-xs space-y-1.5 font-bold">
+                        <div className="flex justify-between items-center text-slate-800">
                           <span>Buy Lot #{idx + 1}</span>
-                          <span className="text-[#787b86] text-[10px]">{lot.tradeDate}</span>
+                          <span className="text-slate-400 text-[10px]">{lot.tradeDate}</span>
                         </div>
-                        <div className="flex justify-between text-[#787b86] text-[10px]">
+                        <div className="flex justify-between text-slate-500 text-[10px]">
                           <span>Matched: {lot.quantity} shares</span>
                           <span>Cost Basis: ₹{lot.price.toFixed(2)}</span>
                         </div>
@@ -734,41 +733,41 @@ export default function DashboardView() {
 
                 {/* Charges & Taxes Breakdowns */}
                 <div className="space-y-3">
-                  <span className="text-[10px] font-black text-[#787b86] uppercase tracking-wider block">Brokerage & Taxes Audit</span>
-                  <div className="p-4 bg-[#1e222d] border border-[#2a2e39] rounded-xl text-xs font-semibold space-y-2.5">
-                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider block">Brokerage & Taxes Audit</span>
+                  <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold space-y-2.5">
+                    <div className="flex justify-between border-b border-slate-200 pb-2 text-slate-400">
                       <span>Brokerage charges</span>
-                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.15).toFixed(2) : '0.00'}</span>
+                      <span className="text-slate-850 text-slate-800 font-bold">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.15).toFixed(2) : '0.00'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                    <div className="flex justify-between border-b border-slate-200 pb-2 text-slate-400">
                       <span>Securities Transaction Tax (STT)</span>
-                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.55).toFixed(2) : '0.00'}</span>
+                      <span className="text-slate-850 text-slate-800 font-bold">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.55).toFixed(2) : '0.00'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                    <div className="flex justify-between border-b border-slate-200 pb-2 text-slate-400">
                       <span>Goods and Services Tax (GST)</span>
-                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.12).toFixed(2) : '0.00'}</span>
+                      <span className="text-slate-850 text-slate-800 font-bold">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.12).toFixed(2) : '0.00'}</span>
                     </div>
-                    <div className="flex justify-between border-b border-[#2a2e39] pb-2 text-[#787b86]">
+                    <div className="flex justify-between border-b border-slate-200 pb-2 text-slate-400">
                       <span>Exchange transaction fees</span>
-                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.08).toFixed(2) : '0.00'}</span>
+                      <span className="text-slate-850 text-slate-800 font-bold">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.08).toFixed(2) : '0.00'}</span>
                     </div>
-                    <div className="flex justify-between border-[#2a2e39] text-[#787b86]">
+                    <div className="flex justify-between border-slate-200 text-slate-400">
                       <span>Stamp duty / SEBI dues</span>
-                      <span className="text-white">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.1).toFixed(2) : '0.00'}</span>
+                      <span className="text-slate-850 text-slate-800 font-bold">₹{traceDetails.realized.charges > 0 ? (traceDetails.realized.charges * 0.1).toFixed(2) : '0.00'}</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Audit Ledger Equation */}
-                <div className="p-4 bg-[#2962ff]/10 border border-[#2962ff]/20 rounded-xl text-xs font-bold space-y-2">
-                  <span className="text-[10px] uppercase text-[#2962ff] block">Ledger Matching Calculation</span>
-                  <div className="space-y-1 text-[#b2c8f8]">
+                <div className="p-4 bg-blue-50 border border-blue-200 rounded-xl text-xs font-bold space-y-2">
+                  <span className="text-[10px] uppercase text-blue-700 block">Ledger Matching Calculation</span>
+                  <div className="space-y-1 text-blue-900">
                     <div className="flex justify-between"><span>Sell Value</span><span>+₹{Math.round(traceDetails.realized.sellValue).toLocaleString('en-IN')}</span></div>
                     <div className="flex justify-between"><span>FIFO Purchase Cost</span><span>-₹{Math.round(traceDetails.realized.fifoCost).toLocaleString('en-IN')}</span></div>
                     <div className="flex justify-between"><span>Brokerage & Taxes</span><span>-₹{Math.round(traceDetails.realized.charges).toLocaleString('en-IN')}</span></div>
-                    <div className="flex justify-between text-white border-t border-[#2a2e39] pt-1.5 font-extrabold text-sm">
+                    <div className="flex justify-between text-slate-800 border-t border-slate-200 pt-1.5 font-extrabold text-sm animate-pulse">
                       <span>Realized Net Profit</span>
-                      <span className={traceDetails.realized.netProfit >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}>
+                      <span className={traceDetails.realized.netProfit >= 0 ? 'text-emerald-600' : 'text-rose-600'}>
                         ₹{Math.round(traceDetails.realized.netProfit).toLocaleString('en-IN')}
                       </span>
                     </div>
@@ -777,7 +776,7 @@ export default function DashboardView() {
 
               </div>
             ) : (
-              <div className="text-center py-12 text-[#787b86]">Inspect realized trades audit calculations.</div>
+              <div className="text-center py-12 text-slate-400">Inspect realized trades audit calculations.</div>
             )}
           </Dialog.Content>
         </Dialog.Portal>
@@ -786,48 +785,48 @@ export default function DashboardView() {
       {/* Heatmap Cell Review Modal */}
       <Dialog.Root open={isModalOpen} onOpenChange={setIsModalOpen}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 animate-fade-in" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl bg-[#131722] border border-[#2a2e39] p-6 rounded-xl z-50 shadow-2xl overflow-y-auto max-h-[85vh] outline-none text-[#d1d4dc] font-sans">
+          <Dialog.Overlay className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 animate-fade-in" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl bg-white border border-slate-200 p-6 rounded-xl z-50 shadow-2xl overflow-y-auto max-h-[85vh] outline-none text-slate-800 font-sans">
             {selectedCell && (
               <div className="space-y-4">
                 
-                <div className="flex justify-between items-start border-b border-[#2a2e39] pb-3">
+                <div className="flex justify-between items-start border-b border-slate-200 pb-3">
                   <div>
-                    <h3 className="text-lg font-extrabold text-white">{selectedCell.title} review</h3>
-                    <p className="text-[10px] text-[#787b86] uppercase font-bold mt-1">Period ID: {selectedCell.id} • {selectedCell.tradesCount} executions matched</p>
+                    <h3 className="text-lg font-extrabold text-slate-900">{selectedCell.title} review</h3>
+                    <p className="text-[10px] text-slate-500 uppercase font-bold mt-1">Period ID: {selectedCell.id} • {selectedCell.tradesCount} executions matched</p>
                   </div>
-                  <button onClick={() => setIsModalOpen(false)} className="text-[#787b86] hover:text-white p-1 hover:bg-[#1e222d] rounded-lg">
+                  <button onClick={() => setIsModalOpen(false)} className="text-slate-450 hover:text-slate-700 p-1 hover:bg-slate-100 rounded-lg">
                     <X className="w-5 h-5" />
                   </button>
                 </div>
 
-                <div className="flex bg-[#1e222d] border border-[#2a2e39] p-0.5 rounded-lg text-xs font-bold text-[#787b86] mb-4">
-                  <button onClick={() => setActiveModalTab('overview')} className={`flex-1 py-1.5 text-center rounded-md ${activeModalTab === 'overview' ? 'bg-[#2962ff] text-white shadow' : 'hover:text-[#d1d4dc]'}`}>Overview</button>
-                  <button onClick={() => setActiveModalTab('ledger')} className={`flex-1 py-1.5 text-center rounded-md ${activeModalTab === 'ledger' ? 'bg-[#2962ff] text-white shadow' : 'hover:text-[#d1d4dc]'}`}>Ledger ({cellTradesList.length})</button>
+                <div className="flex bg-slate-50 border border-slate-200 p-0.5 rounded-lg text-xs font-bold text-slate-500 mb-4">
+                  <button onClick={() => setActiveModalTab('overview')} className={`flex-1 py-1.5 text-center rounded-md ${activeModalTab === 'overview' ? 'bg-[#2962ff] text-white shadow-sm' : 'hover:text-slate-700'}`}>Overview</button>
+                  <button onClick={() => setActiveModalTab('ledger')} className={`flex-1 py-1.5 text-center rounded-md ${activeModalTab === 'ledger' ? 'bg-[#2962ff] text-white shadow-sm' : 'hover:text-slate-700'}`}>Ledger ({cellTradesList.length})</button>
                 </div>
 
                 {activeModalTab === 'overview' && (
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-4 text-xs font-bold">
-                      <div className="bg-[#1e222d] p-3 rounded-lg border border-[#2a2e39]">
-                        <span className="text-[#787b86] block text-[9px] uppercase">Net PnL</span>
-                        <p className={`text-base font-extrabold mt-1 ${selectedCell.pnl >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                      <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
+                        <span className="text-slate-400 block text-[9px] uppercase">Net PnL</span>
+                        <p className={`text-base font-extrabold mt-1 ${selectedCell.pnl >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                           {selectedCell.pnl >= 0 ? '+' : ''}₹{Math.round(selectedCell.pnl).toLocaleString('en-IN')}
                         </p>
                       </div>
-                      <div className="bg-[#1e222d] p-3 rounded-lg border border-[#2a2e39]">
-                        <span className="text-[#787b86] block text-[9px] uppercase">Matched executions</span>
-                        <p className="text-base font-extrabold text-white mt-1">{selectedCell.tradesCount}</p>
+                      <div className="bg-slate-50 p-3 rounded-lg border border-slate-200">
+                        <span className="text-slate-400 block text-[9px] uppercase">Matched executions</span>
+                        <p className="text-base font-extrabold text-slate-800 mt-1">{selectedCell.tradesCount}</p>
                       </div>
                     </div>
                   </div>
                 )}
 
                 {activeModalTab === 'ledger' && (
-                  <div className="overflow-x-auto border border-[#2a2e39] rounded-lg max-h-[300px]">
-                    <table className="w-full text-left text-xs font-semibold">
+                  <div className="overflow-x-auto border border-slate-200 rounded-lg max-h-[300px]">
+                    <table className="w-full text-left text-xs font-semibold text-slate-700">
                       <thead>
-                        <tr className="bg-[#1e222d] border-b border-[#2a2e39] text-[#787b86] text-[9px] uppercase">
+                        <tr className="bg-slate-50 border-b border-slate-250 text-slate-500 text-[9px] uppercase">
                           <th className="py-2 px-3">Symbol</th>
                           <th>Side</th>
                           <th>Qty</th>
@@ -836,15 +835,15 @@ export default function DashboardView() {
                           <th className="text-right px-3">Realized P&L</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#21262d]">
+                      <tbody className="divide-y divide-slate-100">
                         {cellTradesList.map(t => (
-                          <tr key={t.id} className="hover:bg-[#1e222d] text-white font-bold">
+                          <tr key={t.id} className="hover:bg-slate-50 text-slate-800 font-bold">
                             <td className="py-2.5 px-3">{t.symbol}</td>
                             <td>{t.side}</td>
                             <td>{t.quantity}</td>
                             <td>₹{t.entryPrice.toFixed(2)}</td>
                             <td>₹{t.exitPrice.toFixed(2)}</td>
-                            <td className={`text-right px-3 ${t.pnl >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}`}>
+                            <td className={`text-right px-3 ${t.pnl >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
                               {t.pnl >= 0 ? '+' : ''}₹{Math.round(t.pnl).toLocaleString('en-IN')}
                             </td>
                           </tr>
