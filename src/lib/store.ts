@@ -443,11 +443,13 @@ interface ZellaState {
   selectedBrokerId: string; // 'all' or specific broker ID
   timeframe: '7d' | '30d' | 'all';
   commandCenterOpen: boolean;
+  selectedTradeId: string | null;
   
   // Actions
   setSelectedBrokerId: (id: string) => void;
   setTimeframe: (tf: '7d' | '30d' | 'all') => void;
   setCommandCenterOpen: (open: boolean) => void;
+  setSelectedTradeId: (id: string | null) => void;
   
   // Mutators
   addTrade: (trade: Omit<Trade, 'id'>) => void;
@@ -655,10 +657,12 @@ export const useStore = create<ZellaState>(
   selectedBrokerId: 'all',
   timeframe: 'all',
   commandCenterOpen: false,
+  selectedTradeId: null,
   
   setSelectedBrokerId: (id: string) => set({ selectedBrokerId: id }),
   setTimeframe: (tf: '7d' | '30d' | 'all') => set({ timeframe: tf }),
   setCommandCenterOpen: (open: boolean) => set({ commandCenterOpen: open }),
+  setSelectedTradeId: (id: string | null) => set({ selectedTradeId: id }),
   
   addTrade: (tradeData: Omit<Trade, 'id'>) => {
     set((state: ZellaState) => {

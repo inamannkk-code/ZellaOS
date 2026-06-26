@@ -26,7 +26,11 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useStore, getFilteredTrades, getFilteredLedger } from '@/lib/store';
 import { Trade } from '@/lib/types';
 
-export default function JournalView() {
+interface JournalViewProps {
+  onViewTradeDetail?: (tradeId: string) => void;
+}
+
+export default function JournalView({ onViewTradeDetail }: JournalViewProps = {}) {
   const store = useStore();
   const { brokers, updateTrade, selectedBrokerId, setSelectedBrokerId } = store;
 
@@ -149,6 +153,10 @@ export default function JournalView() {
 
   // Open trade details modal
   const handleOpenDetails = (trade: Trade) => {
+    if (onViewTradeDetail) {
+      onViewTradeDetail(trade.id);
+      return;
+    }
     setSelectedTrade(trade);
     setNotesEdit(trade.notes || '');
     setEmotionEdit(trade.emotion || 'Disciplined');

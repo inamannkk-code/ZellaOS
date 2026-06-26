@@ -18,13 +18,15 @@ import VaultView from '@/components/dashboard/VaultView';
 import PlaybookView from '@/components/dashboard/PlaybookView';
 import AICoachView from '@/components/dashboard/AICoachView';
 import SettingsView from '@/components/dashboard/SettingsView';
+import TradeDetailView from '@/components/dashboard/TradeDetailView';
 
 import ImportHistoryView from '@/components/dashboard/ImportHistoryView';
 
 export default function WorkspacePage() {
-  const { isLoggedIn, isHydrated, hydrateStore } = useStore();
+  const { isLoggedIn, isHydrated, hydrateStore, setSelectedTradeId } = useStore();
   const router = useRouter();
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [previousTab, setPreviousTab] = useState('dashboard');
   const [activeModal, setActiveModal] = useState<'trade' | 'transfer' | 'bank' | 'broker' | 'goal' | 'import' | null>(null);
 
   useEffect(() => {
@@ -70,6 +72,12 @@ export default function WorkspacePage() {
     setActiveModal(null);
   };
 
+  const onViewTradeDetail = (tradeId: string) => {
+    setSelectedTradeId(tradeId);
+    setPreviousTab(activeTab);
+    setActiveTab('trade-detail');
+  };
+
   if (!isLoggedIn) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-white text-gray-800 text-xs font-semibold p-4 select-none">
@@ -90,10 +98,10 @@ export default function WorkspacePage() {
       openActionModal={openActionModal}
     >
       {/* Dynamic view rendering */}
-      {activeTab === 'dashboard' && <DashboardView />}
+      {activeTab === 'dashboard' && <DashboardView onViewTradeDetail={onViewTradeDetail} />}
       {activeTab === 'treasury' && <TreasuryView openActionModal={openActionModal} />}
       {activeTab === 'brokers' && <BrokersView openActionModal={openActionModal} />}
-      {activeTab === 'journal' && <JournalView />}
+      {activeTab === 'journal' && <JournalView onViewTradeDetail={onViewTradeDetail} />}
       {activeTab === 'analytics' && <AnalyticsView />}
       {activeTab === 'goals' && <GoalsView openActionModal={openActionModal} />}
       {activeTab === 'vault' && <VaultView />}
@@ -101,6 +109,14 @@ export default function WorkspacePage() {
       {activeTab === 'ai-coach' && <AICoachView />}
       {activeTab === 'import-history' && <ImportHistoryView />}
       {activeTab === 'settings' && <SettingsView />}
+      {activeTab === 'trade-detail' && (
+        <TradeDetailView 
+          onBack={() => {
+            setSelectedTradeId(null);
+            setActiveTab(previousTab);
+          }} 
+        />
+      )}
 
       {/* Global Raycast Ctrl+K CommandCenter overlay */}
       <CommandCenter 

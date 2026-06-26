@@ -29,7 +29,11 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip } from 'rec
 import { useStore, getFilteredTrades, getFilteredBrokers } from '@/lib/store';
 import { AnalyticsSnapshot, Trade, PortfolioHolding, RealizedTrade, PortfolioTrade } from '@/lib/types';
 
-export default function DashboardView() {
+interface DashboardViewProps {
+  onViewTradeDetail?: (tradeId: string) => void;
+}
+
+export default function DashboardView({ onViewTradeDetail }: DashboardViewProps = {}) {
   const store = useStore();
   const { 
     bankAccounts, goals, aiInsights, selectedBrokerId,
@@ -585,10 +589,14 @@ export default function DashboardView() {
                       <td className="text-right">
                         <button 
                           onClick={() => {
-                            setSelectedRealizedTrade(t);
-                            setIsTraceDrawerOpen(true);
+                            if (onViewTradeDetail) {
+                              onViewTradeDetail(t.id);
+                            } else {
+                              setSelectedRealizedTrade(t);
+                              setIsTraceDrawerOpen(true);
+                            }
                           }}
-                          className="text-blue-650 text-blue-600 hover:text-blue-700 text-[10px] font-black uppercase flex items-center gap-1 justify-end ml-auto"
+                          className="text-blue-600 hover:text-blue-700 text-[10px] font-black uppercase flex items-center gap-1 justify-end ml-auto"
                         >
                           <Eye className="w-3.5 h-3.5" /> Inspect Match
                         </button>
@@ -837,7 +845,16 @@ export default function DashboardView() {
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {cellTradesList.map(t => (
-                          <tr key={t.id} className="hover:bg-slate-50 text-slate-800 font-bold">
+                          <tr 
+                            key={t.id} 
+                            onClick={() => {
+                              if (onViewTradeDetail) {
+                                setIsModalOpen(false);
+                                onViewTradeDetail(t.id);
+                              }
+                            }}
+                            className={`hover:bg-slate-100 text-slate-800 font-bold ${onViewTradeDetail ? 'cursor-pointer' : ''}`}
+                          >
                             <td className="py-2.5 px-3">{t.symbol}</td>
                             <td>{t.side}</td>
                             <td>{t.quantity}</td>
