@@ -35,6 +35,33 @@ export default function WorkspacePage() {
     }
   }, [isLoggedIn, isHydrated, hydrateStore, router]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const requestToken = params.get('request_token');
+    if (requestToken) {
+      const connectBroker = async () => {
+        try {
+          const res = await fetch('/api/broker/connect', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ requestToken, brokerName: 'ZERODHA' })
+          });
+          const json = await res.json();
+          if (json.success) {
+            alert('Broker connected successfully! Triggering background sync...');
+            window.location.href = '/dashboard';
+          } else {
+            alert(`Failed to connect broker: ${json.error}`);
+          }
+        } catch (err) {
+          console.error('Error connecting broker:', err);
+        }
+      };
+      connectBroker();
+    }
+  }, [isLoggedIn]);
+
   const openActionModal = (type: 'trade' | 'transfer' | 'bank' | 'broker' | 'goal' | 'import') => {
     setActiveModal(type);
   };

@@ -1,6 +1,22 @@
 import { Pool } from 'pg';
 import fs from 'fs';
 import path from 'path';
+import { initQueueSystem, startSyncScheduler } from './queue/queue';
+import { initSocketServer } from './socket/websocket';
+
+let isQueueSystemInitialized = false;
+function ensureQueueSystem() {
+  if (!isQueueSystemInitialized) {
+    isQueueSystemInitialized = true;
+    try {
+      initQueueSystem();
+      startSyncScheduler();
+      initSocketServer();
+    } catch (e) {
+      console.error('Failed to initialize Queue System or Scheduler:', e);
+    }
+  }
+}
 
 const isProd = process.env.NODE_ENV === 'production';
 const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
@@ -387,6 +403,7 @@ async function ensurePostgresSchema(client: any): Promise<void> {
 }
 
 export async function getStoreData(): Promise<any | null> {
+  ensureQueueSystem();
   if (pool) {
     let client: any;
     try {

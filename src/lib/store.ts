@@ -496,6 +496,47 @@ export const useStore = create<ZellaState>(
     isHydrated: false,
     hydrateStore: async () => {
       try {
+        // 1. Fetch dashboard cache for instant load
+        try {
+          const dashRes = await fetch('/api/dashboard');
+          const dashJson = await dashRes.json();
+          if (dashJson.success && dashJson.data) {
+            const d = dashJson.data;
+            set({
+              portfolioHoldings: d.holdings || [],
+              fifoLots: d.fifoLots || [],
+              realizedTrades: d.recentTrades || []
+            });
+          }
+        } catch (e) {
+          console.warn('Failed to pre-hydrate from dashboard API:', e);
+        }
+
+        // 2. Connect to WebSocket update stream
+        try {
+          const { io } = await import('socket.io-client');
+          const socket = io('http://localhost:3001');
+          socket.on('connect', () => {
+            console.log('Zustand Store: Connected to WebSocket Gateway.');
+            socket.emit('subscribe_broker', 'all');
+            const state = get();
+            if (state.brokers) {
+              state.brokers.forEach((b: any) => socket.emit('subscribe_broker', b.id));
+            }
+          });
+          socket.on('dashboard_updated', (data: any) => {
+            console.log('Zustand Store: Received dashboard push update:', data);
+            set({
+              portfolioHoldings: data.holdings || [],
+              fifoLots: data.fifoLots || [],
+              realizedTrades: data.recentTrades || []
+            });
+          });
+        } catch (e) {
+          console.warn('Failed to initialize WebSocket client connection:', e);
+        }
+
+        // 3. Fetch full DB state
         const res = await fetch('/api/db/sync');
         const json = await res.json();
         if (json.success && json.data) {

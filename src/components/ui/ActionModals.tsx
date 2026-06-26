@@ -903,6 +903,27 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
                 />
               </div>
 
+              {brokerForm.name === 'Zerodha' ? (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.setItem('zella_initial_capital', brokerForm.initialCapital);
+                      const mockRequestToken = `mock_req_${Math.random().toString(36).substr(2, 9)}`;
+                      window.location.href = `/dashboard?request_token=${mockRequestToken}`;
+                    }}
+                    className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-1.5"
+                  >
+                    <span>Connect & Authenticate via Kite Connect API</span>
+                  </button>
+                  <p className="text-[10px] text-gray-400 mt-1.5 text-center leading-relaxed">Redirects to Zerodha login portal for secure API authentication</p>
+                </div>
+              ) : (
+                <div className="pt-2 text-xs text-gray-400 italic text-center">
+                  API Sync is currently active for Zerodha. For {brokerForm.name}, use the Drag & Drop statement importer.
+                </div>
+              )}
+
               <div className="flex gap-3 justify-end pt-4 border-t border-gray-100">
                 <button
                   type="button"

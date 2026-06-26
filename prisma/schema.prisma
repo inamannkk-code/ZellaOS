@@ -1,0 +1,200 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id             String          @id @default(uuid())
+  email          String          @unique
+  username       String?
+  passwordHash   String
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  brokerAccounts BrokerAccount[]
+  strategies     Strategy[]
+}
+
+model BrokerAccount {
+  id               String          @id @default(uuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brokerName       String          // e.g., "ZERODHA", "UPSTOX"
+  brokerUserId     String          @unique
+  accessToken      String          // Encrypted
+  createdTime      DateTime        @default(now())
+  expiry           DateTime
+  lastSync         DateTime?
+  syncStatus       String          // "IDLE", "SYNCING", "COMPLETED", "FAILED"
+  connectionStatus String          // "CONNECTED", "DISCONNECTED", "EXPIRED"
+  
+  orders           Order[]
+  trades           BrokerTrade[]
+  positions        Position[]
+  holdings         Holding[]
+  dailyPnLs        DailyPnL[]
+  monthlyPnLs      MonthlyPnL[]
+  syncLogs         BrokerSyncLog[]
+  syncHistory      SyncHistory[]
+  dashboardCache   DashboardCache?
+  analyticsCache   AnalyticsCache[]
+}
+
+model Order {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  orderId         String        @unique
+  symbol          String
+  exchange        String
+  orderType       String        // "MARKET", "LIMIT", etc.
+  transactionType String        // "BUY", "SELL"
+  quantity        Int
+  price           Float
+  status          String        // "COMPLETE", "REJECTED", "CANCELLED", etc.
+  orderTimestamp  DateTime
+}
+
+model BrokerTrade {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  tradeId         String        @unique
+  orderId         String
+  symbol          String
+  exchange        String
+  segment         String        // "EQUITY_DELIVERY", "EQUITY_INTRADAY", "OPTIONS", "FUTURES"
+  product         String        // "CNC", "MIS", "NRML"
+  transactionType String        // "BUY", "SELL"
+  quantity        Int
+  price           Float
+  tradeTimestamp  DateTime
+  netAmount       Float
+  
+  charges         Charges?
+  tags            TradeTag[]
+  note            TradeNote?
+}
+
+model Charges {
+  id              String      @id @default(uuid())
+  tradeId         String      @unique
+  trade           BrokerTrade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  brokerage       Float
+  stt             Float
+  gst             Float
+  exchangeCharges Float
+  sebiCharges     Float
+  stampDuty       Float
+  totalCharges    Float
+}
+
+model Position {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  symbol          String
+  quantity        Int
+  averagePrice    Float
+  currentPrice    Float
+  unrealizedPnL   Float
+  lastUpdated     DateTime      @updatedAt
+}
+
+model Holding {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  symbol          String
+  isin            String
+  quantity        Int
+  averagePrice    Float
+  currentPrice    Float
+  marketValue     Float
+  unrealizedPnL   Float
+  lastUpdated     DateTime      @updatedAt
+}
+
+model DailyPnL {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  date            DateTime
+  realizedPnL     Float
+  unrealizedPnL   Float
+  netPnL          Float
+}
+
+model MonthlyPnL {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  month           Int
+  year            Int
+  realizedPnL     Float
+  netPnL          Float
+}
+
+model AnalyticsCache {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  key             String        // e.g., "win_rate", "max_drawdown"
+  value           Json
+  calculatedAt    DateTime      @default(now())
+}
+
+model Strategy {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  description String?
+}
+
+model TradeTag {
+  id      String      @id @default(uuid())
+  name    String
+  tradeId String
+  trade   BrokerTrade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+}
+
+model TradeNote {
+  id      String      @id @default(uuid())
+  tradeId String      @unique
+  trade   BrokerTrade @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  notes   String
+}
+
+model BrokerSyncLog {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  event           String
+  status          String        // "SUCCESS", "FAILED"
+  message         String?
+  timestamp       DateTime      @default(now())
+}
+
+model SyncHistory {
+  id              String        @id @default(uuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  syncType        String        // "FULL", "PARTIAL"
+  status          String        // "COMPLETED", "FAILED"
+  recordCount     Int           @default(0)
+  startedAt       DateTime
+  completedAt     DateTime
+  error           String?
+}
+
+model DashboardCache {
+  id              String        @id @default(uuid())
+  brokerAccountId String        @unique
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  cacheData       Json
+  updatedAt       DateTime      @updatedAt
+}
