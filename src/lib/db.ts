@@ -817,6 +817,17 @@ function seedDefaultData(db: any): boolean {
 }
 
 async function seedPostgresDefaultData(client: any): Promise<void> {
+  const plansCheck = await client.query('SELECT * FROM subscription_plans');
+  if (plansCheck.rows.length === 0) {
+    for (const plan of DEFAULT_PLANS) {
+      await client.query(
+        `INSERT INTO subscription_plans (id, name, price_monthly, price_yearly, features, trial_days, limit_trades, limit_imports, is_popular, is_recommended)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [plan.id, plan.name, plan.priceMonthly, plan.priceYearly, JSON.stringify(plan.features), plan.trialDays, plan.limitTrades, plan.limitImports, plan.isPopular, plan.isRecommended]
+      );
+    }
+  }
+
   const adminCheck = await client.query('SELECT * FROM users WHERE email = $1', ['admin@zellaos.local']);
   if (adminCheck.rows.length === 0) {
     const adminHash = bcrypt.hashSync('ZellaOS@Admin#2026', 10);
@@ -842,17 +853,6 @@ async function seedPostgresDefaultData(client: any): Promise<void> {
        VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)`,
       ['sub_default', 'user_default', 'pro', 'ACTIVE', new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()]
     );
-  }
-
-  const plansCheck = await client.query('SELECT * FROM subscription_plans');
-  if (plansCheck.rows.length === 0) {
-    for (const plan of DEFAULT_PLANS) {
-      await client.query(
-        `INSERT INTO subscription_plans (id, name, price_monthly, price_yearly, features, trial_days, limit_trades, limit_imports, is_popular, is_recommended)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [plan.id, plan.name, plan.priceMonthly, plan.priceYearly, JSON.stringify(plan.features), plan.trialDays, plan.limitTrades, plan.limitImports, plan.isPopular, plan.isRecommended]
-      );
-    }
   }
 
   const couponsCheck = await client.query('SELECT * FROM coupons');
