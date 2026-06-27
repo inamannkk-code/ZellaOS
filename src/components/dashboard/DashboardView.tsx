@@ -1,6 +1,6 @@
 'use intelligence';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { 
   TrendingUp, 
   Activity, 
@@ -39,8 +39,17 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
     bankAccounts, goals, aiInsights, selectedBrokerId,
     dailyAnalytics, weeklyAnalytics, monthlyAnalytics, quarterlyAnalytics, yearlyAnalytics,
     trades: allTrades, brokers: allBrokers, ledger: allLedger,
-    portfolioHoldings, realizedTrades, dailySnapshots, portfolioTrades, validationWarnings
+    portfolioHoldings, realizedTrades, dailySnapshots, portfolioTrades, validationWarnings,
+    formatMoney, subscription
   } = store;
+
+  const sliderRef = useRef<HTMLDivElement>(null);
+  const slide = (direction: 'left' | 'right') => {
+    if (sliderRef.current) {
+      const scrollAmount = direction === 'left' ? -150 : 150;
+      sliderRef.current.scrollBy({ left: scrollAmount, behavior: 'smooth' });
+    }
+  };
 
   // Selected trade for FIFO trace drawer
   const [selectedRealizedTrade, setSelectedRealizedTrade] = useState<Trade | null>(null);
@@ -56,9 +65,10 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
   const netUnrealizedPnL = portfolioHoldings.reduce((sum, h) => sum + h.unrealizedProfit, 0);
   const totalHoldingsValue = portfolioHoldings.reduce((sum, h) => sum + h.currentValue, 0);
   
-  // Kotak + SBI default cash = 500k + realized PnL
+  // Cash balance from active bank accounts
+  const bankAccountsCash = bankAccounts.reduce((sum, ba) => sum + ba.currentBalance, 0);
   const latestSnapshot = dailySnapshots.length > 0 ? dailySnapshots[dailySnapshots.length - 1] : null;
-  const cashBalance = latestSnapshot ? latestSnapshot.cash : 500000;
+  const cashBalance = latestSnapshot ? latestSnapshot.cash : bankAccountsCash;
   const portfolioTotalValue = cashBalance + totalHoldingsValue;
 
   const winRate = realizedTrades.length > 0
@@ -86,7 +96,7 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
     let sharpe = 0;
     let sortino = 0;
 
-    const initialCapital = 500000;
+    const initialCapital = bankAccounts.reduce((sum, ba) => sum + ba.currentBalance, 0) || 0;
 
     if (dailySnapshots.length > 1) {
       // CAGR
@@ -94,7 +104,7 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
       const lastDate = new Date(dailySnapshots[dailySnapshots.length - 1].date);
       const diffDays = Math.ceil(Math.abs(lastDate.getTime() - firstDate.getTime()) / (86400000)) || 1;
       
-      if (portfolioTotalValue > 0) {
+      if (portfolioTotalValue > 0 && initialCapital > 0) {
         cagr = (Math.pow(portfolioTotalValue / initialCapital, 365 / diffDays) - 1) * 100;
       }
 
@@ -148,7 +158,7 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
   // Equity Curve Chart Data
   const equityCurveData = useMemo(() => {
     if (dailySnapshots.length === 0) {
-      return [{ date: 'Initial', value: 500000 }];
+      return [{ date: 'Initial', value: bankAccounts.reduce((sum, ba) => sum + ba.currentBalance, 0) }];
     }
     return dailySnapshots.map(snap => ({
       date: new Date(snap.date).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }),
@@ -323,25 +333,78 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
           </h1>
         </div>
         <div className="flex items-center gap-3">
-          <div className="flex bg-slate-50 border border-slate-200 p-0.5 rounded-lg text-xs font-bold">
+          <div className="flex items-center gap-1 bg-slate-50 border border-slate-200 p-1 rounded-lg">
             <button 
-              onClick={() => store.setSelectedBrokerId('all')} 
-              className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === 'all' ? 'bg-blue-650 bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}
+              onClick={() => slide('left')}
+              className="p-1.5 hover:bg-slate-200 rounded text-slate-500 transition-colors"
+              title="Slide Left"
             >
-              All Segments
+              <ChevronLeft className="w-3.5 h-3.5" />
             </button>
-            {allBrokers.map(b => (
+            <div 
+              ref={sliderRef}
+              className="flex items-center overflow-x-auto scrollbar-none gap-1 max-w-[200px] sm:max-w-[300px] md:max-w-[400px] scroll-smooth"
+              style={{ msOverflowStyle: 'none', scrollbarWidth: 'none' }}
+            >
               <button 
-                key={b.id}
-                onClick={() => store.setSelectedBrokerId(b.id)}
-                className={`px-3 py-1.5 rounded-md transition-all ${selectedBrokerId === b.id ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-500 hover:text-[#475569]'}`}
+                onClick={() => store.setSelectedBrokerId('all')} 
+                className={`px-3 py-1.5 rounded-md transition-all flex-shrink-0 text-xs font-bold ${
+                  selectedBrokerId === 'all' 
+                    ? 'bg-blue-600 text-white shadow-sm' 
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
               >
-                {b.name}
+                All Segments
               </button>
-            ))}
+              {allBrokers.map(b => (
+                <button 
+                  key={b.id}
+                  onClick={() => store.setSelectedBrokerId(b.id)}
+                  className={`px-3 py-1.5 rounded-md transition-all flex-shrink-0 text-xs font-bold ${
+                    selectedBrokerId === b.id 
+                      ? 'bg-blue-600 text-white shadow-sm' 
+                      : 'text-slate-500 hover:text-[#475569]'
+                  }`}
+                >
+                  {b.name}
+                </button>
+              ))}
+            </div>
+            <button 
+              onClick={() => slide('right')}
+              className="p-1.5 hover:bg-slate-200 rounded text-slate-500 transition-colors"
+              title="Slide Right"
+            >
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </div>
+
+      {/* Buy Subscription Promo Banner if on Free Tier */}
+      {(!subscription || subscription.planId === 'free' || subscription.plan?.id === 'free') && (
+        <div className="bg-gradient-to-r from-emerald-500/10 via-emerald-600/5 to-transparent border border-emerald-200 p-4 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 text-left shadow-sm">
+          <div className="space-y-1">
+            <span className="text-[9px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-black uppercase tracking-wider">
+              Limited Free Account
+            </span>
+            <h4 className="text-xs font-bold text-gray-800">
+              Upgrade to ZellaOS Pro for unlimited automated broker syncs and advanced AI analytics
+            </h4>
+            <p className="text-[10px] text-gray-500 font-medium">
+              Get access to live AI coaching sessions, real-time risk alerts, and support desk SLA escalation.
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              alert("Thank you for your interest! ZellaOS Pro can be configured via the Admin Console -> Subscribers Directory by promoting your account.");
+            }}
+            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm transition-all flex-shrink-0 cursor-pointer"
+          >
+            Buy Subscription
+          </button>
+        </div>
+      )}
 
       {/* Validation Warning Deck */}
       {validationWarnings.length > 0 && (
@@ -363,14 +426,14 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
         
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 relative overflow-hidden shadow-sm">
           <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Portfolio Valuation</span>
-          <h3 className="text-xl font-extrabold text-slate-900">₹{Math.round(portfolioTotalValue).toLocaleString('en-IN')}</h3>
+          <h3 className="text-xl font-extrabold text-slate-900">{formatMoney(portfolioTotalValue)}</h3>
           <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Liquid cash + Holdings</span>
           <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full -mr-8 -mt-8 pointer-events-none" />
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
           <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Cash Reserves</span>
-          <h3 className="text-xl font-extrabold text-slate-900">₹{Math.round(cashBalance).toLocaleString('en-IN')}</h3>
+          <h3 className="text-xl font-extrabold text-slate-900">{formatMoney(cashBalance)}</h3>
           <span className="text-[9px] text-emerald-600 font-semibold mt-1.5 block flex items-center gap-1">
             <CheckCircle className="w-3.5 h-3.5" /> Ledger Cleared
           </span>
@@ -378,14 +441,14 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
 
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
           <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Holdings Value</span>
-          <h3 className="text-xl font-extrabold text-slate-900">₹{Math.round(totalHoldingsValue).toLocaleString('en-IN')}</h3>
+          <h3 className="text-xl font-extrabold text-slate-900">{formatMoney(totalHoldingsValue)}</h3>
           <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Current assets valuation</span>
         </div>
 
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
           <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Realized Net P&L</span>
           <h3 className={`text-xl font-extrabold ${netRealizedPnL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-            {netRealizedPnL >= 0 ? '+' : ''}₹{Math.round(netRealizedPnL).toLocaleString('en-IN')}
+            {netRealizedPnL >= 0 ? '+' : ''}{formatMoney(netRealizedPnL)}
           </h3>
           <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Closed trades net fees</span>
         </div>
@@ -393,7 +456,7 @@ export default function DashboardView({ onViewTradeDetail }: DashboardViewProps 
         <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-sm">
           <span className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Unrealized P&L</span>
           <h3 className={`text-xl font-extrabold ${netUnrealizedPnL >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-            {netUnrealizedPnL >= 0 ? '+' : ''}₹{Math.round(netUnrealizedPnL).toLocaleString('en-IN')}
+            {netUnrealizedPnL >= 0 ? '+' : ''}{formatMoney(netUnrealizedPnL)}
           </h3>
           <span className="text-[9px] text-slate-400 font-semibold mt-1.5 block">Floating returns P&L</span>
         </div>

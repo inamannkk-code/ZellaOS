@@ -762,7 +762,11 @@ export async function POST(request: NextRequest) {
       storeData.portfolioHoldings.forEach((h: any) => { prices[h.symbol] = h.currentPrice; });
     }
 
-    const results = runPortfolioAccounting(combinedTrades, corporateActions, prices, 500000);
+    const initialCash = storeData?.bankAccounts && storeData.bankAccounts.length > 0
+      ? storeData.bankAccounts.reduce((sum: number, ba: any) => sum + (ba.currentBalance || 0), 0)
+      : 500000;
+
+    const results = runPortfolioAccounting(combinedTrades, corporateActions, prices, initialCash);
 
     // 4. Map engine closed/open results back to preview simple Trade[] structures for UI
     const previewSimpleTrades: Trade[] = [];

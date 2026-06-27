@@ -189,11 +189,14 @@ export default function TreasuryView({ openActionModal }: TreasuryViewProps) {
                 <div key={ba.id} className="p-4 bg-white border border-gray-200/80 rounded-xl shadow-xs space-y-2">
                   <div className="flex justify-between items-start">
                     <div>
-                      <h4 className="font-bold text-sm text-gray-800">{ba.accountNickname}</h4>
-                      <span className="text-[10px] text-gray-400">{ba.purpose}</span>
+                      <h4 className="font-bold text-sm text-gray-800">{ba.bankName}</h4>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[10px] font-bold text-gray-700">{ba.accountNickname}</span>
+                        <span className="text-[10px] text-gray-400 font-semibold">• {ba.purpose}</span>
+                      </div>
                     </div>
-                    <span className="text-[9px] bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded font-bold uppercase">
-                      {ba.bankName}
+                    <span className="text-[9px] bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded font-bold uppercase">
+                      Active
                     </span>
                   </div>
                   

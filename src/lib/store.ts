@@ -457,6 +457,7 @@ interface ZellaState {
   importTrades: (newTrades: Omit<Trade, 'id'>[]) => void;
   addImportBatch: (batch: ImportBatch, trades: Trade[], portfolioTrades?: PortfolioTrade[]) => void;
   deleteImportBatch: (id: string) => void;
+  deleteTrade: (id: string) => void;
   
   addPortfolioTrade: (trade: PortfolioTrade) => void;
   addCorporateAction: (action: CorporateAction) => void;
@@ -470,11 +471,18 @@ interface ZellaState {
   addPlaybook: (playbook: Omit<Playbook, 'id'>) => void;
   
   isLoggedIn: boolean;
+  currentUser?: { id: string; email: string; username: string; role: string; status: string; };
+  subscription?: any;
   login: (userId: string, pass: string) => boolean;
   logout: () => void;
   resetAllData: () => void;
+  resetSelectiveData: (options: { trades?: boolean; treasury?: boolean; brokers?: boolean; goals?: boolean; playbooks?: boolean; }) => void;
   adjustBankAccountBalance: (id: string, newBalance: number, notes?: string) => void;
   
+  currency: string;
+  setCurrency: (c: string) => void;
+  formatMoney: (val: number) => string;
+
   // V2 Filtering & Sync System
   dateRangeMode: string;
   customStartDate: string | null;
@@ -498,6 +506,20 @@ export const useStore = create<ZellaState>(
     isHydrated: false,
     hydrateStore: async () => {
       try {
+        // 0. Verify active session with backend
+        const sessionRes = await fetch('/api/auth/session');
+        const sessionJson = await sessionRes.json();
+        if (!sessionJson.success) {
+          set({ isLoggedIn: false, isHydrated: false, currentUser: undefined, subscription: undefined });
+          return;
+        }
+
+        set({
+          isLoggedIn: true,
+          currentUser: sessionJson.user,
+          subscription: sessionJson.subscription
+        });
+
         // 1. Fetch dashboard cache for instant load
         try {
           const dashRes = await fetch('/api/dashboard');
@@ -551,22 +573,22 @@ export const useStore = create<ZellaState>(
                 yearlyAnalytics: json.data.yearlyAnalytics
               }
             : recalculateAnalyticsSnapshots(
-                json.data.trades || mockTrades,
-                json.data.brokers || mockBrokers,
-                json.data.bankAccounts || mockBankAccounts,
-                json.data.ledger || mockLedger
+                json.data.trades !== undefined && json.data.trades !== null ? json.data.trades : mockTrades,
+                json.data.brokers !== undefined && json.data.brokers !== null ? json.data.brokers : mockBrokers,
+                json.data.bankAccounts !== undefined && json.data.bankAccounts !== null ? json.data.bankAccounts : mockBankAccounts,
+                json.data.ledger !== undefined && json.data.ledger !== null ? json.data.ledger : mockLedger
               );
 
           const currentData = {
-            brokers: json.data.brokers || mockBrokers,
-            bankAccounts: json.data.bankAccounts || mockBankAccounts,
-            ledger: json.data.ledger || mockLedger,
-            trades: json.data.trades || mockTrades,
-            playbooks: json.data.playbooks || mockPlaybooks,
-            goals: json.data.goals || mockGoals,
-            netWorth: json.data.netWorth || mockNetWorth,
-            aiInsights: json.data.aiInsights || mockAIInsights,
-            vault: json.data.vault || mockVault,
+            brokers: json.data.brokers !== undefined && json.data.brokers !== null ? json.data.brokers : mockBrokers,
+            bankAccounts: json.data.bankAccounts !== undefined && json.data.bankAccounts !== null ? json.data.bankAccounts : mockBankAccounts,
+            ledger: json.data.ledger !== undefined && json.data.ledger !== null ? json.data.ledger : mockLedger,
+            trades: json.data.trades !== undefined && json.data.trades !== null ? json.data.trades : mockTrades,
+            playbooks: json.data.playbooks !== undefined && json.data.playbooks !== null ? json.data.playbooks : mockPlaybooks,
+            goals: json.data.goals !== undefined && json.data.goals !== null ? json.data.goals : mockGoals,
+            netWorth: json.data.netWorth !== undefined && json.data.netWorth !== null ? json.data.netWorth : mockNetWorth,
+            aiInsights: json.data.aiInsights !== undefined && json.data.aiInsights !== null ? json.data.aiInsights : mockAIInsights,
+            vault: json.data.vault !== undefined && json.data.vault !== null ? json.data.vault : mockVault,
             importBatches: json.data.importBatches || [],
             portfolioTrades: json.data.portfolioTrades || [],
             fifoLots: json.data.fifoLots || [],
@@ -645,14 +667,21 @@ export const useStore = create<ZellaState>(
   validationWarnings: [],
   
   isLoggedIn: false,
+  currentUser: undefined,
+  subscription: undefined,
+  currency: 'INR',
   login: (userId: string, pass: string) => {
+    // Legacy client-side check, backend auth API is preferred
     const isCorrect = (userId === 'inamul' || userId === 'inamannkk@gmail.com') && pass === 'zella2026';
     if (isCorrect) {
       set({ isLoggedIn: true });
     }
     return isCorrect;
   },
-  logout: () => set({ isLoggedIn: false }),
+  logout: () => {
+    fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    set({ isLoggedIn: false, isHydrated: false, currentUser: undefined, subscription: undefined });
+  },
   
   selectedBrokerId: 'all',
   timeframe: 'all',
@@ -793,6 +822,20 @@ export const useStore = create<ZellaState>(
       return {
         importBatches: updatedBatches,
         portfolioTrades: updatedPortfolioTrades
+      };
+    });
+    get().processPortfolioFIFO();
+  },
+  
+  deleteTrade: (id: string) => {
+    set((state: ZellaState) => {
+      const updatedPortfolioTrades = state.portfolioTrades.filter(pt => {
+        return pt.tradeId !== id && pt.tradeId !== `${id}_buy` && pt.tradeId !== `${id}_sell`;
+      });
+      const updatedTrades = state.trades.filter(t => t.id !== id);
+      return {
+        portfolioTrades: updatedPortfolioTrades,
+        trades: updatedTrades
       };
     });
     get().processPortfolioFIFO();
@@ -984,6 +1027,67 @@ export const useStore = create<ZellaState>(
     set((state: ZellaState) => ({ playbooks: [...state.playbooks, newPlaybook] }));
   },
   
+  setCurrency: (c: string) => set({ currency: c }),
+  formatMoney: (val: number) => {
+    const currency = get().currency || 'INR';
+    const rate = ({
+      INR: 1,
+      USD: 0.012,
+      EUR: 0.011,
+      GBP: 0.0095,
+      JPY: 1.92,
+      AUD: 0.018,
+      CAD: 0.016
+    } as Record<string, number>)[currency] || 1;
+    const symbol = ({
+      INR: '₹',
+      USD: '$',
+      EUR: '€',
+      GBP: '£',
+      JPY: '¥',
+      AUD: 'A$',
+      CAD: 'C$'
+    } as Record<string, string>)[currency] || '₹';
+    
+    const converted = val * rate;
+    return `${symbol}${converted.toLocaleString(currency === 'INR' ? 'en-IN' : 'en-US', {
+      maximumFractionDigits: 0
+    })}`;
+  },
+  resetSelectiveData: (options: { trades?: boolean; treasury?: boolean; brokers?: boolean; goals?: boolean; playbooks?: boolean; }) => {
+    const updates: any = {};
+    if (options.trades) {
+      updates.trades = [];
+      updates.portfolioTrades = [];
+      updates.fifoLots = [];
+      updates.portfolioHoldings = [];
+      updates.realizedTrades = [];
+      updates.dailySnapshots = [];
+      updates.importBatches = [];
+      updates.dailyAnalytics = [];
+      updates.weeklyAnalytics = [];
+      updates.monthlyAnalytics = [];
+      updates.quarterlyAnalytics = [];
+      updates.yearlyAnalytics = [];
+      updates.validationWarnings = [];
+    }
+    if (options.treasury) {
+      updates.bankAccounts = [];
+      updates.ledger = [];
+    }
+    if (options.brokers) {
+      updates.brokers = [];
+    }
+    if (options.goals) {
+      updates.goals = [];
+    }
+    if (options.playbooks) {
+      updates.playbooks = [];
+    }
+    set(updates);
+    get().processPortfolioFIFO();
+  },
+  
   resetAllData: () => {
     set({
       brokers: mockBrokers,
@@ -1035,8 +1139,8 @@ export const useStore = create<ZellaState>(
         marketPrices[h.symbol] = h.currentPrice;
       });
 
-      // Kotak Bank + SBI Wife default cash = 500,000
-      const initialCash = 500000; 
+      // Calculate initial cash dynamically from active bank accounts
+      const initialCash = state.bankAccounts.reduce((sum, ba) => sum + ba.currentBalance, 0); 
 
       const results = runPortfolioAccounting(rawTrades, corpActions, marketPrices, initialCash);
 

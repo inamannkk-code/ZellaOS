@@ -806,15 +806,26 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1">BANK NAME</label>
                 <select
-                  className="w-full px-3 py-2 text-sm rounded-lg glass-input bg-white"
+                  className="w-full px-3 py-2 text-sm rounded-lg glass-input bg-white text-slate-800"
                   value={bankForm.bankName}
                   onChange={(e) => setBankForm({ ...bankForm, bankName: e.target.value })}
                 >
                   <option value="HDFC">HDFC Bank</option>
                   <option value="ICICI">ICICI Bank</option>
-                  <option value="SBI">State Bank of India</option>
+                  <option value="SBI">State Bank of India (SBI)</option>
                   <option value="Axis">Axis Bank</option>
                   <option value="Kotak">Kotak Mahindra Bank</option>
+                  <option value="IndusInd">IndusInd Bank</option>
+                  <option value="PNB">Punjab National Bank (PNB)</option>
+                  <option value="BoB">Bank of Baroda (BoB)</option>
+                  <option value="UnionBank">Union Bank of India</option>
+                  <option value="Canara">Canara Bank</option>
+                  <option value="IDFC">IDFC First Bank</option>
+                  <option value="Federal">Federal Bank</option>
+                  <option value="YesBank">Yes Bank</option>
+                  <option value="IndianBank">Indian Bank</option>
+                  <option value="DBS">DBS Bank India</option>
+                  <option value="Bandhan">Bandhan Bank</option>
                 </select>
               </div>
 
@@ -878,7 +889,7 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
               <div>
                 <label className="block text-xs font-semibold text-gray-500 mb-1">BROKER PLATFORM</label>
                 <select
-                  className="w-full px-3 py-2 text-sm rounded-lg glass-input bg-white"
+                  className="w-full px-3 py-2 text-sm rounded-lg glass-input bg-white text-slate-800"
                   value={brokerForm.name}
                   onChange={(e) => setBrokerForm({ ...brokerForm, name: e.target.value })}
                 >
@@ -887,6 +898,21 @@ export default function ActionModals({ activeModal, onClose }: ActionModalsProps
                   <option value="Groww">Groww</option>
                   <option value="Upstox">Upstox</option>
                   <option value="Angel One">Angel One</option>
+                  <option value="5Paisa">5Paisa</option>
+                  <option value="IIFL">IIFL Securities</option>
+                  <option value="Motilal">Motilal Oswal</option>
+                  <option value="ICICIDirect">ICICI Direct</option>
+                  <option value="HDFCSecurities">HDFC Securities</option>
+                  <option value="KotakSecurities">Kotak Securities</option>
+                  <option value="Sharekhan">Sharekhan</option>
+                  <option value="AxisDirect">Axis Direct</option>
+                  <option value="Geojit">Geojit</option>
+                  <option value="PaytmMoney">Paytm Money</option>
+                  <option value="Nuvama">Nuvama Wealth</option>
+                  <option value="Fyers">Fyers</option>
+                  <option value="AliceBlue">Alice Blue</option>
+                  <option value="Choice">Choice Broking</option>
+                  <option value="SASOnline">SAS Online</option>
                 </select>
               </div>
 

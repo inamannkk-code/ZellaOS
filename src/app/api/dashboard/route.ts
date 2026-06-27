@@ -32,7 +32,7 @@ export async function GET(request: NextRequest) {
 
     // Default structure if cache is empty
     const defaultData = {
-      kpis: { portfolioValuation: 500000, cashReserves: 500000, holdingsValue: 0, realizedNetPnL: 0, unrealizedPnL: 0 },
+      kpis: { portfolioValuation: 0, cashReserves: 0, holdingsValue: 0, realizedNetPnL: 0, unrealizedPnL: 0 },
       positions: [],
       holdings: [],
       analytics: { winRate: 0, cagr: 0, sharpe: 0, sortino: 0, maxDrawdown: 0, profitFactor: 0 },

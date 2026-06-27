@@ -188,8 +188,10 @@ export class SyncService {
     let maxDrawdown = 0.00;
     let cagr = 0.00;
 
+    const initialCapital = funds.available_cash || 500000;
+
     if (realizedTrades.length > 1) {
-      cagr = totalValuation > 500000 ? ((totalValuation - 500000) / 500000) * 100 : 0;
+      cagr = totalValuation > initialCapital ? ((totalValuation - initialCapital) / initialCapital) * 100 : 0;
       maxDrawdown = 4.2; // Simulated default
     }
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Sparkles, 
   ArrowRight, 
@@ -15,35 +15,264 @@ import {
   ArrowUpRight,
   PieChart,
   X,
-  Lock
+  Lock,
+  Mail,
+  User,
+  Phone,
+  Globe,
+  KeyRound,
+  Fingerprint
 } from 'lucide-react';
-import Link from 'next/link';
-import * as Dialog from '@radix-ui/react-dialog';
 import { useRouter } from 'next/navigation';
-import { useStore } from '@/lib/store';
+import * as Dialog from '@radix-ui/react-dialog';
 
 export default function LandingPage() {
   const [activeFeature, setActiveFeature] = useState('treasury');
   const [faqOpen, setFaqOpen] = useState<number | null>(null);
   
-  // Auth state
-  const [showLogin, setShowLogin] = useState(false);
-  const [username, setUsername] = useState('inamannkk@gmail.com');
-  const [password, setPassword] = useState('zella2026');
-  const [loginError, setLoginError] = useState('');
+  // Auth Modal States
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [authTab, setAuthTab] = useState<'login' | 'register' | 'forgot' | 'verify' | 'force_change'>('login');
+  
+  // Forms Fields
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [country, setCountry] = useState('IN');
+  
+  // OTP States
+  const [otpCode, setOtpCode] = useState('');
+  const [pendingEmail, setPendingEmail] = useState('');
+  
+  // Forgot Password Reset
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  
+  // Force Password Change (for admin default login)
+  const [forceChangeEmail, setForceChangeEmail] = useState('');
+  const [forceChangeOldPass, setForceChangeOldPass] = useState('');
+  const [forceChangeNewPass, setForceChangeNewPass] = useState('');
+
+  // Status indicators
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
   const router = useRouter();
-  const { login } = useStore();
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    // Check for error in query string (from Google OAuth redirects)
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const err = params.get('error');
+      if (err) {
+        setErrorMsg(decodeURIComponent(err));
+        setShowAuthModal(true);
+        // Clear query parameters
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    }
+
+    // Check if session already exists
+    fetch('/api/auth/session')
+      .then(res => res.json())
+      .then(data => {
+        if (data.success) {
+          router.push('/dashboard');
+        }
+      })
+      .catch(() => {});
+  }, [router]);
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoginError('');
-    const success = login(username, password);
-    if (success) {
-      setShowLogin(false);
-      router.push('/dashboard');
-    } else {
-      setLoginError('Invalid Username/Email or Password. Please review default details.');
+    setErrorMsg('');
+    setSuccessMsg('');
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        if (data.user.forcePasswordChange) {
+          setForceChangeEmail(email);
+          setForceChangeOldPass(password);
+          setAuthTab('force_change');
+          setSuccessMsg('You are logging in with temporary credentials. You must update your password to proceed.');
+        } else {
+          setSuccessMsg('Login successful! Redirecting...');
+          setTimeout(() => {
+            setShowAuthModal(false);
+            router.push('/dashboard');
+          }, 1000);
+        }
+      } else {
+        setErrorMsg(data.error || 'Invalid credentials');
+      }
+    } catch (err) {
+      setErrorMsg('Failed to login. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, username, firstName, lastName, phone, country })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setSuccessMsg('Registration successful! Redirecting to workspace...');
+        setTimeout(() => {
+          setShowAuthModal(false);
+          router.push('/dashboard');
+        }, 1500);
+      } else {
+        setErrorMsg(data.error || 'Failed to submit registration');
+      }
+    } catch (err) {
+      setErrorMsg('Failed to sign up. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/verify-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: pendingEmail, code: otpCode })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setSuccessMsg('Account verified successfully! Redirecting...');
+        setTimeout(() => {
+          setShowAuthModal(false);
+          router.push('/dashboard');
+        }, 1500);
+      } else {
+        setErrorMsg(data.error || 'Invalid verification OTP');
+      }
+    } catch (err) {
+      setErrorMsg('Verification failed. Try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleForgotRequestSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/forgot-password-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setPendingEmail(email);
+        setAuthTab('forgot');
+        setSuccessMsg(data.message || 'Verification code sent.');
+      } else {
+        setErrorMsg(data.error || 'Email lookup failed');
+      }
+    } catch (err) {
+      setErrorMsg('Failed to process. Try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleForgotVerifySubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/forgot-password-verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: pendingEmail, code: resetCode, newPassword })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setSuccessMsg('Password updated successfully! Please log in.');
+        setTimeout(() => {
+          setAuthTab('login');
+          setPassword('');
+        }, 1500);
+      } else {
+        setErrorMsg(data.error || 'Verification failed');
+      }
+    } catch (err) {
+      setErrorMsg('Password reset failed. Try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleForceChangeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setIsLoading(true);
+
+    try {
+      const res = await fetch('/api/auth/force-change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          email: forceChangeEmail, 
+          oldPassword: forceChangeOldPass, 
+          newPassword: forceChangeNewPass 
+        })
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        setSuccessMsg('Password updated successfully! Redirecting...');
+        setTimeout(() => {
+          setShowAuthModal(false);
+          router.push('/dashboard');
+        }, 1500);
+      } else {
+        setErrorMsg(data.error || 'Failed to update credentials');
+      }
+    } catch (err) {
+      setErrorMsg('Credential update failed. Try again.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -66,7 +295,7 @@ export default function LandingPage() {
     },
     {
       q: "Is my financial data secure?",
-      a: "Absolutely. ZellaOS is designed with a SOC2-ready architecture, employing bank-grade encryption at rest and in transit, and strictly isolated workspaces with Row Level Security (RLS). We never sell or share your trading records."
+      a: "Absolutely. ZellaOS is designed with a SOC2-ready architecture, employing bank-grade encryption at rest and in transit, and strictly isolated workspaces. We never sell or share your trading records."
     }
   ];
 
@@ -96,7 +325,12 @@ export default function LandingPage() {
 
         <div className="flex items-center gap-4">
           <button 
-            onClick={() => setShowLogin(true)}
+            onClick={() => {
+              setErrorMsg('');
+              setSuccessMsg('');
+              setAuthTab('login');
+              setShowAuthModal(true);
+            }}
             className="px-4.5 py-2 text-sm font-semibold border border-gray-200 hover:border-gray-300 rounded-lg text-gray-700 hover:bg-gray-50 transition-all shadow-sm cursor-pointer"
           >
             Launch App
@@ -121,7 +355,12 @@ export default function LandingPage() {
 
         <div className="flex flex-col sm:flex-row gap-4 mb-16">
           <button 
-            onClick={() => setShowLogin(true)}
+            onClick={() => {
+              setErrorMsg('');
+              setSuccessMsg('');
+              setAuthTab('register');
+              setShowAuthModal(true);
+            }}
             className="inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-600/10 hover:shadow-emerald-600/20 hover:-translate-y-0.5 transition-all text-sm group cursor-pointer"
           >
             <span>Start Trading Smarter</span>
@@ -430,7 +669,12 @@ export default function LandingPage() {
                 </ul>
               </div>
               <button 
-                onClick={() => setShowLogin(true)} 
+                onClick={() => {
+                  setErrorMsg('');
+                  setSuccessMsg('');
+                  setAuthTab('register');
+                  setShowAuthModal(true);
+                }} 
                 className="w-full py-2.5 bg-gray-100 hover:bg-gray-200/60 rounded-xl text-center text-xs font-semibold text-gray-700 transition-all cursor-pointer"
               >
                 Launch Workspace
@@ -446,7 +690,7 @@ export default function LandingPage() {
                 <span className="text-[10px] bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">Trading OS</span>
                 <h3 className="text-xl font-bold text-gray-800 mt-3">Active Trader Pro</h3>
                 <p className="text-xs text-gray-400 mt-1">For serious traders seeking algorithmic behavioral analysis.</p>
-                <div className="text-3xl font-extrabold text-gray-900 mt-5">₹1,999 <span className="text-xs font-normal text-gray-400">/ month</span></div>
+                <div className="text-3xl font-extrabold text-gray-900 mt-5">₹999 <span className="text-xs font-normal text-gray-400">/ month</span></div>
                 
                 <ul className="space-y-2 mt-6 text-xs text-gray-500 font-medium">
                   <li className="flex items-center gap-2"><Check className="w-4 h-4 text-emerald-600" /> Unlimited Broker & Bank accounts</li>
@@ -456,7 +700,12 @@ export default function LandingPage() {
                 </ul>
               </div>
               <button 
-                onClick={() => setShowLogin(true)} 
+                onClick={() => {
+                  setErrorMsg('');
+                  setSuccessMsg('');
+                  setAuthTab('register');
+                  setShowAuthModal(true);
+                }} 
                 className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 rounded-xl text-center text-xs font-semibold text-white shadow-md shadow-emerald-500/10 transition-all cursor-pointer"
               >
                 Upgrade Workspace
@@ -518,66 +767,485 @@ export default function LandingPage() {
         </p>
       </footer>
 
-      {/* ================== LOGIN POPUP DIALOG ================== */}
-      <Dialog.Root open={showLogin} onOpenChange={setShowLogin}>
+            {/* ================== LOGIN / AUTHENTICATION MODAL ================== */}
+      <Dialog.Root open={showAuthModal} onOpenChange={setShowAuthModal}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 transition-all duration-200" />
-          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-sm glass-modal p-6 rounded-2xl z-50 shadow-2xl outline-none text-left">
-            <div className="flex justify-between items-center mb-5 pb-2 border-b border-gray-100">
-              <Dialog.Title className="text-sm font-black text-gray-800 uppercase tracking-wider flex items-center gap-1.5">
-                <Lock className="w-4 h-4 text-emerald-600" /> Access Workspace
+          <Dialog.Overlay className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-50 transition-all duration-200 animate-fade-in" />
+          <Dialog.Content className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-white text-slate-800 border border-slate-200/80 p-6 rounded-2xl z-50 shadow-2xl outline-none text-left">
+            
+            {/* Header */}
+            <div className="flex justify-between items-center mb-6 pb-2.5 border-b border-slate-100">
+              <Dialog.Title className="text-sm font-black tracking-wider flex items-center gap-2 uppercase text-emerald-600">
+                <Fingerprint className="w-5 h-5" /> ZellaOS Secure Gate
               </Dialog.Title>
-              <Dialog.Close className="text-gray-400 hover:text-gray-600 p-1 hover:bg-gray-100/50 rounded-lg">
-                <X className="w-4.5 h-4.5" />
+              <Dialog.Close className="text-slate-400 hover:text-slate-700 p-1 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer">
+                <X className="w-5 h-5" />
               </Dialog.Close>
             </div>
 
-            {loginError && (
-              <div className="mb-4 p-2.5 bg-red-50 text-red-700 rounded-lg text-xs font-semibold">
-                {loginError}
+            {/* Messages */}
+            {errorMsg && (
+              <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl text-xs font-medium">
+                {errorMsg}
+              </div>
+            )}
+            {successMsg && (
+              <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-medium">
+                {successMsg}
               </div>
             )}
 
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
-              <div>
-                <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Username or Email</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="inamul or inamannkk@gmail.com"
-                  className="w-full px-3 py-2 text-xs rounded-lg glass-input bg-white font-medium"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                />
+            {/* Navigation tabs inside modal */}
+            {(authTab === 'login' || authTab === 'register') && (
+              <div className="flex gap-2 mb-6 bg-slate-100 p-1 rounded-xl">
+                {(['login', 'register'] as const).map((tab) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    onClick={() => {
+                      setAuthTab(tab);
+                      setErrorMsg('');
+                      setSuccessMsg('');
+                    }}
+                    className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-all capitalize cursor-pointer text-center ${
+                      authTab === tab
+                        ? 'bg-white text-slate-900 border border-slate-200/40 shadow-sm'
+                        : 'text-slate-500 hover:text-slate-800 hover:bg-slate-200/30'
+                    }`}
+                  >
+                    {tab}
+                  </button>
+                ))}
               </div>
+            )}
 
-              <div>
-                <label className="block text-[10px] font-bold text-gray-400 uppercase mb-1">Password</label>
-                <input
-                  type="password"
-                  required
-                  placeholder="Enter password"
-                  className="w-full px-3 py-2 text-xs rounded-lg glass-input bg-white font-medium"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+            {authTab === 'forgot' && (
+              <div className="mb-4">
+                <h3 className="text-sm font-extrabold text-slate-900">Reset Password</h3>
+                <p className="text-xs text-slate-500">Provide your registered email to request a reset code.</p>
               </div>
-
-              {/* Helper credentials */}
-              <div className="p-3 bg-emerald-50/50 border border-emerald-200/50 rounded-xl text-[10px] text-emerald-800 space-y-1 font-medium">
-                <div className="font-bold uppercase tracking-wider text-[9px] text-emerald-900">Default Credentials</div>
-                <div>Username: <code className="bg-emerald-100 px-1 rounded">inamul</code></div>
-                <div>Email: <code className="bg-emerald-100 px-1 rounded">inamannkk@gmail.com</code></div>
-                <div>Password: <code className="bg-emerald-100 px-1 rounded">zella2026</code></div>
+            )}
+            {authTab === 'verify' && (
+              <div className="mb-4">
+                <h3 className="text-sm font-extrabold text-slate-900">Verify Email Address</h3>
+                <p className="text-xs text-slate-500">A one-time verification code has been dispatched.</p>
               </div>
+            )}
+            {authTab === 'force_change' && (
+              <div className="mb-4">
+                <h3 className="text-sm font-extrabold text-slate-900">Security Update Required</h3>
+                <p className="text-xs text-slate-500">Please choose a secure new password for your account.</p>
+              </div>
+            )}
 
-              <button
-                type="submit"
-                className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer text-center"
-              >
-                Sign In to ZellaOS™
-              </button>
-            </form>
+            {/* 1. Login Form */}
+            {authTab === 'login' && (
+              <form onSubmit={handleLoginSubmit} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">Email Address</label>
+                  <div className="relative">
+                    <Mail className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+                    <input
+                      type="email"
+                      required
+                      placeholder="e.g. admin@zellaos.local"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl pl-10 pr-4 py-2.5 text-xs font-medium text-slate-900 placeholder-slate-400 outline-none transition-all"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between items-center">
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">Password</label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('forgot');
+                        setPendingEmail('');
+                        setResetCode('');
+                        setNewPassword('');
+                        setErrorMsg('');
+                        setSuccessMsg('');
+                      }}
+                      className="text-[10px] font-bold text-emerald-600 hover:text-emerald-700 hover:underline cursor-pointer"
+                    >
+                      Forgot password?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <KeyRound className="absolute left-3 top-2.5 w-4 h-4 text-slate-400" />
+                    <input
+                      type="password"
+                      required
+                      placeholder="Enter account password"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl pl-10 pr-4 py-2.5 text-xs font-medium text-slate-900 placeholder-slate-400 outline-none transition-all"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="p-3 bg-emerald-50 border border-emerald-100 rounded-xl text-[10px] text-emerald-800 space-y-1 font-mono leading-relaxed">
+                  <div className="font-bold text-emerald-700 uppercase tracking-widest text-[9px]">Developer Administrator Seeding</div>
+                  <div>Email: <span className="text-slate-900 font-semibold">admin@zellaos.local</span></div>
+                  <div>Password: <span className="text-slate-900 font-semibold">ZellaOS@Admin#2026</span></div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer text-center"
+                >
+                  {isLoading ? 'Authenticating...' : 'Sign In to Workspace'}
+                </button>
+
+                <div className="relative flex py-2 items-center">
+                  <div className="flex-grow border-t border-slate-200"></div>
+                  <span className="flex-shrink mx-4 text-slate-450 text-[10px] font-bold uppercase tracking-wider">or</span>
+                  <div className="flex-grow border-t border-slate-200"></div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = '/api/auth/google';
+                  }}
+                  className="w-full py-2.5 border border-slate-200 hover:border-slate-350 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-700 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                    />
+                  </svg>
+                  <span>Sign in with Google</span>
+                </button>
+              </form>
+            )}
+
+            {/* 2. Register Form */}
+            {authTab === 'register' && (
+              <form onSubmit={handleRegisterSubmit} className="space-y-3.5 max-h-[420px] overflow-y-auto pr-1">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">Username</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="username"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2 text-xs text-slate-900 outline-none transition-all font-medium"
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">Country</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="IN"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2 text-xs text-slate-900 outline-none transition-all font-medium"
+                      value={country}
+                      onChange={(e) => setCountry(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">Email Address</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="email@example.com"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2 text-xs text-slate-900 outline-none transition-all font-medium"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">Password</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Create security password"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2 text-xs text-slate-900 outline-none transition-all font-medium"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">First Name</label>
+                    <input
+                      type="text"
+                      placeholder="John"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2 text-xs text-slate-900 outline-none transition-all font-medium"
+                      value={firstName}
+                      onChange={(e) => setFirstName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">Last Name</label>
+                    <input
+                      type="text"
+                      placeholder="Doe"
+                      className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2 text-xs text-slate-900 outline-none transition-all font-medium"
+                      value={lastName}
+                      onChange={(e) => setLastName(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">Mobile Number</label>
+                  <input
+                    type="text"
+                    placeholder="+91 9999999999"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2 text-xs text-slate-900 outline-none transition-all font-medium"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full mt-2 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer text-center"
+                >
+                  {isLoading ? 'Creating Account...' : 'Submit Registration'}
+                </button>
+
+                <div className="relative flex py-2 items-center">
+                  <div className="flex-grow border-t border-slate-200"></div>
+                  <span className="flex-shrink mx-4 text-slate-450 text-[10px] font-bold uppercase tracking-wider">or</span>
+                  <div className="flex-grow border-t border-slate-200"></div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = '/api/auth/google';
+                  }}
+                  className="w-full py-2.5 border border-slate-200 hover:border-slate-350 hover:bg-slate-50 rounded-xl text-xs font-bold text-slate-700 transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                >
+                  <svg className="w-4 h-4" viewBox="0 0 24 24">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                    />
+                  </svg>
+                  <span>Sign up with Google</span>
+                </button>
+              </form>
+            )}
+
+            {/* 3. Forgot Password Form - Verify OTP & New Password (shown when pendingEmail exists) */}
+            {authTab === 'forgot' && pendingEmail && (
+              <form onSubmit={handleForgotVerifySubmit} className="space-y-4">
+                <div className="p-3 bg-slate-50 rounded-xl text-[11px] text-slate-650 border border-slate-200 leading-relaxed">
+                  Enter the password reset code (OTP) sent to <strong className="text-slate-900">{pendingEmail}</strong> along with your new password to verify credentials update.
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">Verification Code (OTP)</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Enter 6-digit OTP code"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2.5 text-xs text-slate-900 tracking-widest text-center font-bold outline-none"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">New Password</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Create a strong new password"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-all font-medium"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer"
+                >
+                  {isLoading ? 'Saving Password...' : 'Save New Password'}
+                </button>
+
+                <div className="text-center mt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingEmail('');
+                      setResetCode('');
+                      setNewPassword('');
+                      setErrorMsg('');
+                      setSuccessMsg('');
+                    }}
+                    className="text-xs font-bold text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
+                  >
+                    ← Back to Email Lookup
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* 3.1 Forgot Request Email input - Request Reset OTP (shown when pendingEmail is empty) */}
+            {authTab === 'forgot' && !pendingEmail && (
+              <form onSubmit={handleForgotRequestSubmit} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">Registered Email</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="e.g. your_email@domain.com"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-all"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  {isLoading ? 'Sending OTP...' : 'Request Password Reset OTP'}
+                </button>
+
+                <div className="text-center mt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('login');
+                      setErrorMsg('');
+                      setSuccessMsg('');
+                    }}
+                    className="text-xs font-bold text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
+                  >
+                    ← Back to Sign In
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* 4. OTP Verification Form */}
+            {authTab === 'verify' && (
+              <form onSubmit={handleVerifySubmit} className="space-y-4">
+                <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-600 border border-slate-200 leading-relaxed">
+                  We have dispatched a verification code to <strong className="text-slate-900">{pendingEmail}</strong>. Please enter the 6-digit code below to finalize activation.
+                </div>
+
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">One-Time Password (OTP)</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={6}
+                    placeholder="123456"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-4 py-3 text-center text-lg tracking-[8px] font-black text-slate-900 outline-none"
+                    value={otpCode}
+                    onChange={(e) => setOtpCode(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer"
+                >
+                  {isLoading ? 'Verifying Account...' : 'Complete Email Verification'}
+                </button>
+
+                <div className="text-center mt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('register');
+                      setErrorMsg('');
+                      setSuccessMsg('');
+                    }}
+                    className="text-xs font-bold text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
+                  >
+                    ← Back to Register
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* 5. Force Change Password Form */}
+            {authTab === 'force_change' && (
+              <form onSubmit={handleForceChangeSubmit} className="space-y-4">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase">Create New Secure Password</label>
+                  <input
+                    type="password"
+                    required
+                    placeholder="Create a strong custom password"
+                    className="w-full bg-slate-50 border border-slate-200 focus:border-emerald-600 focus:bg-white rounded-xl px-3.5 py-2.5 text-xs text-slate-900 outline-none transition-all"
+                    value={forceChangeNewPass}
+                    onChange={(e) => setForceChangeNewPass(e.target.value)}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-md cursor-pointer text-center"
+                >
+                  {isLoading ? 'Updating password...' : 'Update Password & Access Workspace'}
+                </button>
+
+                <div className="text-center mt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthTab('login');
+                      setErrorMsg('');
+                      setSuccessMsg('');
+                    }}
+                    className="text-xs font-bold text-slate-400 hover:text-slate-600 cursor-pointer transition-colors"
+                  >
+                    ← Back to Sign In
+                  </button>
+                </div>
+              </form>
+            )}
+
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
