@@ -4,6 +4,7 @@ import path from 'path';
 import bcrypt from 'bcryptjs';
 import { initQueueSystem, startSyncScheduler } from './queue/queue';
 import { initSocketServer } from './socket/websocket';
+import { verifyToken } from './jwt';
 
 let isQueueSystemInitialized = false;
 function ensureQueueSystem() {
@@ -1634,9 +1635,35 @@ export async function getSessionByToken(token: string) {
       } : null;
     },
     async (db) => {
-      const s = db.user_sessions.find((x: any) => x.token === token);
-      if (!s) return null;
-      const u = db.users.find((x: any) => x.id === s.userId);
+      let s = db.user_sessions.find((x: any) => x.token === token);
+      let userId = s?.userId;
+
+      if (!s) {
+        try {
+          const decoded = verifyToken(token);
+          if (decoded && decoded.userId) {
+            userId = decoded.userId;
+            s = {
+              id: 'sess_fallback',
+              userId: decoded.userId,
+              token,
+              browser: 'Vercel Fallback',
+              device: 'Desktop',
+              ip: '127.0.0.1',
+              location: 'IN',
+              lastActive: new Date().toISOString(),
+              createdAt: new Date().toISOString(),
+              expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+              rememberToken: null
+            };
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
+
+      if (!s || !userId) return null;
+      const u = db.users.find((x: any) => x.id === userId);
       return u ? {
         ...s,
         user: {
