@@ -5,6 +5,11 @@ let io: SocketIOServer | null = null;
 const activeSockets: Set<any> = new Set();
 
 export function initSocketServer() {
+  const isVercel = process.env.VERCEL === '1';
+  if (isVercel) {
+    return null;
+  }
+
   if (io) return io;
 
   try {

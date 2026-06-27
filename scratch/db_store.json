@@ -14,6 +14,21 @@
       "kyc": "APPROVED",
       "signupDate": "2026-06-26",
       "forcePasswordChange": false
+    },
+    {
+      "id": "user_default",
+      "email": "inamannkk@gmail.com",
+      "username": "inamul",
+      "firstName": "Inamul",
+      "lastName": "M.",
+      "phone": "+919999999999",
+      "country": "IN",
+      "passwordHash": "$2b$10$u9sQmXaHXqppTzuWn3jO9ul0ZJv1dmbiCRjY4hE1mAEMUfyQvrqsC",
+      "status": "ACTIVE",
+      "role": "USER",
+      "kyc": "APPROVED",
+      "signupDate": "2026-06-27",
+      "forcePasswordChange": false
     }
   ],
   "user_sessions": [
@@ -27,7 +42,7 @@
       "location": "IN",
       "expiresAt": "2026-07-03T19:21:21.084Z",
       "rememberToken": null,
-      "lastActive": "2026-06-26T19:23:57.809Z"
+      "lastActive": "2026-06-27T07:50:21.008Z"
     }
   ],
   "subscription_plans": [
@@ -87,7 +102,17 @@
       "isRecommended": false
     }
   ],
-  "subscriptions": [],
+  "subscriptions": [
+    {
+      "id": "sub_default",
+      "userId": "user_default",
+      "planId": "pro",
+      "status": "ACTIVE",
+      "periodStart": "2026-06-27T07:50:20.713Z",
+      "periodEnd": "2027-06-27T07:50:20.713Z",
+      "createdAt": "2026-06-27T07:50:20.713Z"
+    }
+  ],
   "coupons": [
     {
       "id": "zella30",

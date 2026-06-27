@@ -12,6 +12,7 @@ let isProcessingInMemory = false;
 // Initialize Redis and BullMQ if possible, otherwise fall back to in-memory
 export function initQueueSystem() {
   const redisUrl = process.env.REDIS_URL;
+  const isVercel = process.env.VERCEL === '1';
 
   if (redisUrl) {
     try {
@@ -45,7 +46,9 @@ export function initQueueSystem() {
 
   // Local/Offline Mode Fallback Queue
   console.log('Sync Queue: Running in offline in-memory queue fallback mode.');
-  startInMemoryWorker();
+  if (!isVercel) {
+    startInMemoryWorker();
+  }
 }
 
 // Process in-memory queue sequentially
@@ -72,6 +75,7 @@ async function startInMemoryWorker() {
 
 // Dispatch sync job to queue
 export async function dispatchSyncJob(brokerAccountId: string) {
+  const isVercel = process.env.VERCEL === '1';
   if (syncQueue) {
     await syncQueue.add(`sync_${brokerAccountId}`, { brokerAccountId }, {
       removeOnComplete: true,
@@ -79,9 +83,16 @@ export async function dispatchSyncJob(brokerAccountId: string) {
     });
     console.log(`Sync Queue (BullMQ): Dispatched job for ${brokerAccountId}.`);
   } else {
-    if (!inMemoryQueue.includes(brokerAccountId)) {
-      inMemoryQueue.push(brokerAccountId);
-      console.log(`Sync Queue (InMemory): Dispatched job for ${brokerAccountId}.`);
+    if (isVercel) {
+      console.log(`Sync Queue (Vercel Inline): Running sync inline for ${brokerAccountId}.`);
+      syncService.runSync(brokerAccountId).catch(err => {
+        console.error(`Sync Queue (Vercel Inline): Sync failed for ${brokerAccountId}:`, err);
+      });
+    } else {
+      if (!inMemoryQueue.includes(brokerAccountId)) {
+        inMemoryQueue.push(brokerAccountId);
+        console.log(`Sync Queue (InMemory): Dispatched job for ${brokerAccountId}.`);
+      }
     }
   }
 }
@@ -90,6 +101,11 @@ export async function dispatchSyncJob(brokerAccountId: string) {
 let schedulerInterval: NodeJS.Timeout | null = null;
 
 export function startSyncScheduler() {
+  const isVercel = process.env.VERCEL === '1';
+  if (isVercel) {
+    return;
+  }
+
   if (schedulerInterval) return;
 
   console.log('Sync Scheduler: Starting background synchronization loop (runs every 5 minutes).');
