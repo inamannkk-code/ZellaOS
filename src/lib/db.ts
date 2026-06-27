@@ -117,8 +117,11 @@ const DEFAULT_AGENTS = [
   }
 ];
 
+let isSchemaInitialized = false;
+
 // Ensured all relational database tables exist in PostgreSQL/CockroachDB
 async function ensurePostgresSchema(client: any): Promise<void> {
+  if (isSchemaInitialized) return;
   const queries = [
     // 1. users
     `CREATE TABLE IF NOT EXISTS users (
@@ -636,6 +639,7 @@ async function ensurePostgresSchema(client: any): Promise<void> {
 
   // Seed default data in Postgres
   await seedPostgresDefaultData(client);
+  isSchemaInitialized = true;
 }
 
 // Global run helper that manages client connections and falls back to JSON
