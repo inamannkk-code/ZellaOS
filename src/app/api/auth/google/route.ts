@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const clientId = process.env.GOOGLE_CLIENT_ID;
-  const redirectUri = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/auth/callback/google`;
+  const host = req.headers.get('host') || 'localhost:3000';
+  const protocol = host.includes('localhost') || host.includes('127.0.0.1') ? 'http' : 'https';
+  const redirectUri = `${protocol}://${host}/api/auth/callback/google`;
   
   if (!clientId) {
     return NextResponse.json({ error: 'Google Client ID is not configured.' }, { status: 500 });

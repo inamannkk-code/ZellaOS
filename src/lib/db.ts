@@ -776,6 +776,39 @@ function seedDefaultData(db: any): boolean {
     db.users.push(adminUser);
     changed = true;
   }
+
+  if (!db.users || !db.users.some((u: any) => u.email === 'inamannkk@gmail.com')) {
+    if (!db.users) db.users = [];
+    const regularUser = {
+      id: 'user_default',
+      email: 'inamannkk@gmail.com',
+      username: 'inamul',
+      firstName: 'Inamul',
+      lastName: 'M.',
+      phone: '+919999999999',
+      country: 'IN',
+      passwordHash: bcrypt.hashSync('zella2026', 10),
+      status: 'ACTIVE',
+      role: 'USER',
+      kyc: 'APPROVED',
+      signupDate: new Date().toISOString().split('T')[0],
+      forcePasswordChange: false
+    };
+    db.users.push(regularUser);
+
+    if (!db.subscriptions) db.subscriptions = [];
+    db.subscriptions.push({
+      id: 'sub_default',
+      userId: 'user_default',
+      planId: 'pro',
+      status: 'ACTIVE',
+      periodStart: new Date().toISOString(),
+      periodEnd: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString(),
+      createdAt: new Date().toISOString()
+    });
+
+    changed = true;
+  }
   return changed;
 }
 
@@ -787,6 +820,23 @@ async function seedPostgresDefaultData(client: any): Promise<void> {
       `INSERT INTO users (id, email, username, first_name, last_name, phone, country, password_hash, status, role, kyc, signup_date, force_password_change)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       ['admin_default', 'admin@zellaos.local', 'admin', 'ZellaOS', 'Administrator', '+15555555', 'IN', adminHash, 'ACTIVE', 'ADMIN', 'APPROVED', new Date().toISOString().split('T')[0], false]
+    );
+  }
+
+  const userCheck = await client.query('SELECT * FROM users WHERE email = $1', ['inamannkk@gmail.com']);
+  if (userCheck.rows.length === 0) {
+    const userHash = bcrypt.hashSync('zella2026', 10);
+    await client.query(
+      `INSERT INTO users (id, email, username, first_name, last_name, phone, country, password_hash, status, role, kyc, signup_date, force_password_change)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      ['user_default', 'inamannkk@gmail.com', 'inamul', 'Inamul', 'M.', '+919999999999', 'IN', userHash, 'ACTIVE', 'USER', 'APPROVED', new Date().toISOString().split('T')[0], false]
+    );
+    
+    // Seed a subscription on 'pro' plan for this user
+    await client.query(
+      `INSERT INTO subscriptions (id, user_id, plan_id, status, period_start, period_end)
+       VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, $5)`,
+      ['sub_default', 'user_default', 'pro', 'ACTIVE', new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString()]
     );
   }
 

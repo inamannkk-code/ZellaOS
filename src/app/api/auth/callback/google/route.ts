@@ -13,7 +13,9 @@ export async function GET(req: NextRequest) {
 
     const clientId = process.env.GOOGLE_CLIENT_ID;
     const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
-    const redirectUri = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/api/auth/callback/google`;
+    const host = req.headers.get('host') || 'localhost:3000';
+    const protocol = host.includes('localhost') || host.includes('127.0.0.1') ? 'http' : 'https';
+    const redirectUri = `${protocol}://${host}/api/auth/callback/google`;
 
     // 1. Exchange authorization code for access token
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
