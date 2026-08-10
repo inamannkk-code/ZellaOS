@@ -796,6 +796,27 @@ function seedDefaultData(db: any): boolean {
     changed = true;
   }
 
+  if (!db.users || !db.users.some((u: any) => u.id === 'admin_portal_static')) {
+    if (!db.users) db.users = [];
+    const staticAdminUser = {
+      id: 'admin_portal_static',
+      email: 'admin@zellaos.portal',
+      username: 'admin_portal',
+      firstName: 'Admin',
+      lastName: 'Portal',
+      phone: '+15555555',
+      country: 'IN',
+      passwordHash: bcrypt.hashSync('ZellaOS@Admin#2026', 10),
+      status: 'ACTIVE',
+      role: 'ADMIN',
+      kyc: 'APPROVED',
+      signupDate: new Date().toISOString().split('T')[0],
+      forcePasswordChange: false
+    };
+    db.users.push(staticAdminUser);
+    changed = true;
+  }
+
   if (!db.users || !db.users.some((u: any) => u.email === 'inamannkk@gmail.com')) {
     if (!db.users) db.users = [];
     const regularUser = {
@@ -850,6 +871,16 @@ async function seedPostgresDefaultData(client: any): Promise<void> {
       `INSERT INTO users (id, email, username, first_name, last_name, phone, country, password_hash, status, role, kyc, signup_date, force_password_change)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       ['admin_default', 'admin@zellaos.local', 'admin', 'ZellaOS', 'Administrator', '+15555555', 'IN', adminHash, 'ACTIVE', 'ADMIN', 'APPROVED', new Date().toISOString().split('T')[0], false]
+    );
+  }
+
+  const portalAdminCheck = await client.query('SELECT * FROM users WHERE id = $1', ['admin_portal_static']);
+  if (portalAdminCheck.rows.length === 0) {
+    const portalAdminHash = bcrypt.hashSync('ZellaOS@Admin#2026', 10);
+    await client.query(
+      `INSERT INTO users (id, email, username, first_name, last_name, phone, country, password_hash, status, role, kyc, signup_date, force_password_change)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      ['admin_portal_static', 'admin@zellaos.portal', 'admin_portal', 'Admin', 'Portal', '+15555555', 'IN', portalAdminHash, 'ACTIVE', 'ADMIN', 'APPROVED', new Date().toISOString().split('T')[0], false]
     );
   }
 
