@@ -67,7 +67,7 @@ import { io, Socket } from 'socket.io-client';
 export default function AdminPortal() {
   const router = useRouter();
   const [darkMode, setDarkMode] = useState(true);
-  const [activeSection, setActiveSection] = useState<'dashboard' | 'subscribers' | 'crm' | 'coupons' | 'security' | 'audit' | 'settings'>('dashboard');
+  const [activeSection, setActiveSection] = useState<'dashboard' | 'subscribers' | 'users_directory' | 'crm' | 'coupons' | 'security' | 'audit' | 'settings'>('dashboard');
 
   // Auth States
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
@@ -122,6 +122,15 @@ export default function AdminPortal() {
   const [newCouponPercentage, setNewCouponPercentage] = useState(30);
   const [newCouponFlat, setNewCouponFlat] = useState(0);
   const [newCouponLimit, setNewCouponLimit] = useState(100);
+
+  // Users Directory state
+  const [users, setUsers] = useState<any[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [userSearchText, setUserSearchText] = useState('');
+  const [editingUser, setEditingUser] = useState<any | null>(null);
+  const [editUserRole, setEditUserRole] = useState('USER');
+  const [editUserKyc, setEditUserKyc] = useState('PENDING');
+  const [editUserStatus, setEditUserStatus] = useState('ACTIVE');
 
   // Security Audit state
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -205,6 +214,8 @@ export default function AdminPortal() {
       loadTickets();
     } else if (activeSection === 'subscribers') {
       loadSubscriptions();
+    } else if (activeSection === 'users_directory') {
+      loadUsers();
     } else if (activeSection === 'coupons') {
       loadCoupons();
     } else if (activeSection === 'audit') {
@@ -339,6 +350,51 @@ export default function AdminPortal() {
         loadSubscriptions();
       } else {
         alert(data.error || 'Failed to update subscription');
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  // Users Directory: Load Users
+  const loadUsers = async () => {
+    setUsersLoading(true);
+    try {
+      const res = await fetch('/api/admin/users');
+      const data = await res.json();
+      if (data.success) {
+        setUsers(data.users);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  // Users Directory: Save Modifications
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingUser) return;
+
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: editingUser.id,
+          role: editUserRole,
+          kyc: editUserKyc,
+          status: editUserStatus
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setEditingUser(null);
+        loadUsers();
+        alert('User details updated successfully!');
+      } else {
+        alert(data.error || 'Failed to update user details');
       }
     } catch (e) {
       console.error(e);
@@ -670,6 +726,7 @@ export default function AdminPortal() {
               {[
                 { id: 'dashboard', label: 'Company Console', icon: Layout },
                 { id: 'subscribers', label: 'Subscribers Directory', icon: Users },
+                { id: 'users_directory', label: 'User Directory & KYC', icon: UserCheck },
                 { id: 'crm', label: 'Support Live Chat', icon: MessageSquare },
                 { id: 'coupons', label: 'Promo Coupons', icon: DollarSign },
                 { id: 'audit', label: 'Security Audit Logs', icon: History },
@@ -943,6 +1000,172 @@ export default function AdminPortal() {
                         className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer text-center"
                       >
                         Apply Changes
+                      </button>
+                    </form>
+                  </div>
+                )}
+
+              </div>
+            )}
+
+            {/* ====================================================
+                VIEW: USER ACCOUNTS & KYC DIRECTORY
+                ==================================================== */}
+            {activeSection === 'users_directory' && (
+              <div className="premium-card rounded-xl p-5 shadow-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left space-y-4">
+                
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-800 dark:text-slate-200 uppercase tracking-widest">User Directory & KYC Console</h3>
+                    <p className="text-[10px] text-slate-400 font-bold block mt-0.5">Approve KYC documents, suspend/ban users, or escalate privileges to administrator.</p>
+                  </div>
+
+                  <div className="flex items-center gap-2 w-full md:w-72">
+                    <div className="relative flex-1">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                      <input
+                        type="text"
+                        placeholder="Search users by Email or ID..."
+                        value={userSearchText}
+                        onChange={(e) => setUserSearchText(e.target.value)}
+                        className="w-full pl-9 pr-4 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 outline-none focus:border-blue-600 font-semibold"
+                      />
+                    </div>
+                    {userSearchText && (
+                      <button 
+                        onClick={() => setUserSearchText('')}
+                        className="text-xs text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 font-bold flex-shrink-0"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {usersLoading ? (
+                  <div className="flex justify-center py-8">
+                    <Loader2 className="w-6 h-6 animate-spin text-gray-400" />
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs font-semibold">
+                      <thead>
+                        <tr className="text-slate-400 border-b border-slate-200 dark:border-slate-800 text-[9px] uppercase tracking-wider">
+                          <th className="py-2.5">User ID</th>
+                          <th>Username</th>
+                          <th>Email</th>
+                          <th>Role</th>
+                          <th>KYC Status</th>
+                          <th>Account Status</th>
+                          <th className="text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-bold text-slate-800 dark:text-slate-200">
+                        {users
+                          .filter(u => 
+                            u.id.toLowerCase().includes(userSearchText.toLowerCase()) || 
+                            u.email.toLowerCase().includes(userSearchText.toLowerCase()) || 
+                            (u.username && u.username.toLowerCase().includes(userSearchText.toLowerCase()))
+                          )
+                          .map((u) => (
+                            <tr key={u.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-all">
+                              <td className="py-3 font-mono text-[10px] text-slate-500">{u.id}</td>
+                              <td>{u.username || 'N/A'}</td>
+                              <td>{u.email}</td>
+                              <td>
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase border ${
+                                  u.role === 'ADMIN' ? 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20' : 'bg-slate-500/10 text-slate-500 border-slate-500/20'
+                                }`}>
+                                  {u.role}
+                                </span>
+                              </td>
+                              <td>
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase border ${
+                                  u.kyc === 'APPROVED' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' :
+                                  u.kyc === 'PENDING' ? 'bg-amber-500/10 text-amber-500 border-amber-500/20' : 'bg-rose-500/10 text-rose-500 border-rose-500/20'
+                                }`}>
+                                  {u.kyc}
+                                </span>
+                              </td>
+                              <td>
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase border ${
+                                  u.status === 'ACTIVE' ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20' : 'bg-rose-500/10 text-rose-500 border-rose-500/20'
+                                }`}>
+                                  {u.status}
+                                </span>
+                              </td>
+                              <td className="text-right">
+                                <button
+                                  onClick={() => {
+                                    setEditingUser(u);
+                                    setEditUserRole(u.role);
+                                    setEditUserKyc(u.kyc);
+                                    setEditUserStatus(u.status);
+                                  }}
+                                  className="text-[10px] font-black uppercase px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100"
+                                >
+                                  Manage Access
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {/* Edit user details modal */}
+                {editingUser && (
+                  <div className="fixed inset-0 bg-[#07090c]/70 backdrop-blur-xs flex items-center justify-center z-50">
+                    <form onSubmit={handleSaveUser} className="bg-[#0d0f12] text-gray-100 border border-slate-800 p-6 rounded-2xl w-full max-w-sm space-y-4 text-left">
+                      <div className="flex justify-between items-center border-b border-slate-800 pb-2">
+                        <span className="text-xs font-black uppercase text-blue-500">Manage User Access & KYC</span>
+                        <button type="button" onClick={() => setEditingUser(null)} className="text-gray-400 hover:text-white"><X className="w-4.5 h-4.5" /></button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[9px] font-bold text-gray-400 uppercase">System Role</label>
+                        <select
+                          className="w-full bg-[#161a22] border border-slate-800 rounded-lg p-2.5 text-xs font-semibold outline-none focus:border-blue-600"
+                          value={editUserRole}
+                          onChange={(e) => setEditUserRole(e.target.value)}
+                        >
+                          <option value="USER">USER</option>
+                          <option value="ADMIN">ADMIN</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[9px] font-bold text-gray-400 uppercase">KYC Verification Status</label>
+                        <select
+                          className="w-full bg-[#161a22] border border-slate-800 rounded-lg p-2.5 text-xs font-semibold outline-none focus:border-blue-600"
+                          value={editUserKyc}
+                          onChange={(e) => setEditUserKyc(e.target.value)}
+                        >
+                          <option value="PENDING">PENDING</option>
+                          <option value="APPROVED">APPROVED</option>
+                          <option value="REJECTED">REJECTED</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[9px] font-bold text-gray-400 uppercase">Account Lock Status</label>
+                        <select
+                          className="w-full bg-[#161a22] border border-slate-800 rounded-lg p-2.5 text-xs font-semibold outline-none focus:border-blue-600"
+                          value={editUserStatus}
+                          onChange={(e) => setEditUserStatus(e.target.value)}
+                        >
+                          <option value="ACTIVE">ACTIVE (Normal)</option>
+                          <option value="SUSPENDED">SUSPENDED</option>
+                          <option value="BANNED">BANNED</option>
+                        </select>
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition-all shadow-md cursor-pointer text-center"
+                      >
+                        Apply Profile Updates
                       </button>
                     </form>
                   </div>
