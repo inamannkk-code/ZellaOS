@@ -650,20 +650,29 @@ export async function runDb<T>(
   mutateJson: boolean = false
 ): Promise<T> {
   ensureQueueSystem();
+  const isVercel = process.env.VERCEL === '1';
+
   if (pool) {
     let client: any;
     try {
       client = await pool.connect();
       await ensurePostgresSchema(client);
       return await pgQuery(client);
-    } catch (err) {
+    } catch (err: any) {
       console.warn('PostgreSQL query failed, falling back to local JSON database:', err);
+      if (mutateJson && isVercel) {
+        throw new Error(`Database write failed on Vercel: PostgreSQL connection was active but the query failed: ${err.message || err}`);
+      }
     } finally {
       if (client) client.release();
     }
   }
 
   // JSON Fallback
+  if (mutateJson && isVercel) {
+    throw new Error('Database write failed on Vercel: Persistent database connection (PostgreSQL) is not configured in your settings. Please link a PostgreSQL database via the Vercel dashboard to save data permanently.');
+  }
+
   const db = await readJsonDb();
   const result = await jsonQuery(db);
   if (mutateJson) {

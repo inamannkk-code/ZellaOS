@@ -337,6 +337,8 @@ export default function AdminPortal() {
       if (data.success) {
         setEditingSub(null);
         loadSubscriptions();
+      } else {
+        alert(data.error || 'Failed to update subscription');
       }
     } catch (e) {
       console.error(e);
@@ -380,6 +382,8 @@ export default function AdminPortal() {
       if (data.success) {
         setNewCouponCode('');
         loadCoupons();
+      } else {
+        alert(data.error || 'Failed to create coupon code');
       }
     } catch (e) {
       console.error(e);
