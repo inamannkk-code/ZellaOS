@@ -21,7 +21,12 @@ function ensureQueueSystem() {
 }
 
 const isProd = process.env.NODE_ENV === 'production';
-const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+const connectionString = 
+  process.env.DATABASE_URL || 
+  process.env.POSTGRES_URL || 
+  process.env.NEON_DATABASE_URL || 
+  process.env.POSTGRES_PRISMA_URL || 
+  process.env.POSTGRES_URL_NON_POOLING;
 
 // Path to local file fallback
 const localDbPath = path.join(process.cwd(), 'scratch', 'db_store.json');

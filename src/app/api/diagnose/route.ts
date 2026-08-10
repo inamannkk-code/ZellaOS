@@ -5,7 +5,13 @@ import { Pool } from 'pg';
 export async function GET(req: NextRequest) {
   const result: any = {
     env: {
-      hasDatabaseUrl: !!(process.env.DATABASE_URL || process.env.POSTGRES_URL),
+      hasDatabaseUrl: !!(
+        process.env.DATABASE_URL || 
+        process.env.POSTGRES_URL || 
+        process.env.NEON_DATABASE_URL || 
+        process.env.POSTGRES_PRISMA_URL || 
+        process.env.POSTGRES_URL_NON_POOLING
+      ),
       nodeEnv: process.env.NODE_ENV,
       isVercel: process.env.VERCEL === '1'
     },
@@ -17,7 +23,12 @@ export async function GET(req: NextRequest) {
     usersInDb: []
   };
 
-  const connectionString = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  const connectionString = 
+    process.env.DATABASE_URL || 
+    process.env.POSTGRES_URL || 
+    process.env.NEON_DATABASE_URL || 
+    process.env.POSTGRES_PRISMA_URL || 
+    process.env.POSTGRES_URL_NON_POOLING;
 
   if (connectionString) {
     const testPool = new Pool({
